@@ -698,6 +698,8 @@ jobs:
     if: needs.prepare.outputs.candidate != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      apk_id: ${{ steps.unsigned.outputs.artifact-id }}
     defaults:
       run:
         shell: bash
@@ -911,20 +913,64 @@ jobs:
                   output.writestr(name, data)
           PY
 
-      - name: Compile the debug APK
+      - name: Compile the optimized release APK
         working-directory: MiuiBackGestureHook
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Verify and stage the APK
-        working-directory: MiuiBackGestureHook
+      - name: Save the unsigned release APK
+        id: unsigned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cts-release-unsigned-${{ github.run_attempt }}
+          path: MiuiBackGestureHook/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    if: needs.build.outputs.apk_id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BUILD_TOOLS_VERSION: '36.0.0'
+    steps:
+      - name: Set up Java for signing
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android signing tools
+        shell: bash
         run: |
-          apk="$PWD/app/build/outputs/apk/debug/app-debug.apk"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses >/dev/null
+          "$sdkmanager" --install "build-tools;$BUILD_TOOLS_VERSION"
+
+      - name: Download the unsigned APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.apk_id }}
+          path: ${{ runner.temp }}
+
+      - name: Verify native alignment and sign the release APK
+        shell: bash
+        env:
+          CTS_RELEASE_SIGNING: ${{ secrets.CTS_RELEASE_SIGNING }}
+        run: |
+          if [[ -z "$CTS_RELEASE_SIGNING" ]]; then
+            echo "::error::Add the CTS_RELEASE_SIGNING repository secret before running this workflow."
+            exit 1
+          fi
+          unsigned="$RUNNER_TEMP/app-release-unsigned.apk"
           tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
-          "$tools/apksigner" verify --verbose "$apk"
-          "$tools/zipalign" -c -P 16 4 "$apk"
+          if [[ "$("$tools/aapt2" dump packagename "$unsigned")" != "dev.codex.miuibackgesturehook" ]]; then
+            echo "::error::The release input does not have the expected MiuiBackGestureHook package name."
+            exit 1
+          fi
 
           for name in liblsplt.so libmiui_home_hyos_lsp.so; do
-            unzip -p "$apk" "lib/arm64-v8a/$name" > "$RUNNER_TEMP/$name"
+            unzip -p "$unsigned" "lib/arm64-v8a/$name" > "$RUNNER_TEMP/$name"
             readelf --program-headers --wide "$RUNNER_TEMP/$name" | python3 -c '
           import sys
           loads = [int(line.split()[-1], 0) for line in sys.stdin if line.split()[:1] == ["LOAD"]]
@@ -933,19 +979,53 @@ jobs:
           '
           done
 
-          mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp "$apk" "$GITHUB_WORKSPACE/dist/MiuiBackGestureHook-CTS-debug.apk"
+          umask 077
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/cts-sign.XXXXXXXX")
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          python3 - "$signing_dir" <<'PY'
+          import base64
+          import os
+          import json
+          import sys
+          from pathlib import Path
 
-      - name: Upload the APK
+          destination = Path(sys.argv[1])
+          try:
+              signing = json.loads(os.environ["CTS_RELEASE_SIGNING"])
+              password = signing["password"]
+              if not isinstance(password, str) or not password or "\n" in password or "\r" in password:
+                  raise ValueError("Invalid password")
+              keystore = base64.b64decode(signing["keystoreBase64"], validate=True)
+              if not keystore:
+                  raise ValueError("Empty keystore")
+          except (KeyError, TypeError, ValueError):
+              raise SystemExit("Invalid CTS_RELEASE_SIGNING. Paste the complete signing file into the repository secret.") from None
+          (destination / "release.p12").write_bytes(keystore)
+          (destination / "password").write_text(password + "\n")
+          PY
+          unset CTS_RELEASE_SIGNING
+
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          apk="$GITHUB_WORKSPACE/dist/MiuiBackGestureHook-CTS-release.apk"
+          "$tools/zipalign" -f -P 16 4 "$unsigned" "$signing_dir/aligned.apk"
+          "$tools/apksigner" sign --ks "$signing_dir/release.p12" --ks-type PKCS12 --ks-key-alias cts-release \
+            --ks-pass "file:$signing_dir/password" \
+            --v4-signing-enabled false --out "$apk" "$signing_dir/aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          size=$(du -h "$apk" | cut -f1)
+          printf 'Signed release APK verified (%s).\n' "$size" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the signed release APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: dist/MiuiBackGestureHook-CTS-debug.apk
+          path: dist/MiuiBackGestureHook-CTS-release.apk
           archive: false
           if-no-files-found: error
 
   publish:
-    needs: [prepare, build]
-    if: needs.build.result == 'success' && needs.prepare.outputs.bundle_id != ''
+    needs: [prepare, sign]
+    if: needs.sign.result == 'success' && needs.prepare.outputs.bundle_id != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
