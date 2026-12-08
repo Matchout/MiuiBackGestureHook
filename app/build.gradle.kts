@@ -20,7 +20,7 @@ val localLspltAar = rootProject.file(
 
 // Check at execution time so configuration-only tasks (sync, clean, tasks) still work
 // without the sibling LSPlt checkout; every build still fails before compiling.
-val verifyLocalLsplt by tasks.registering {
+val verifyLocalLsplt = tasks.register("verifyLocalLsplt") {
     val aar = localLspltAar
     doLast {
         require(aar.isFile) {
@@ -81,7 +81,7 @@ android {
         minSdk = 36
         targetSdk = 37
         versionCode = gitVersionCode.get()
-        versionName = "0.15.0"
+        versionName = "0.15.1"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -158,8 +158,7 @@ dependencies {
     implementation(libs.miuix.material.android)
     implementation(libs.miuix.blur.android)
     implementation(libs.miuix.glass.android)
-    implementation(libs.miuix.glass.icons.android)
-    implementation(libs.miuix.icons.android)
+    implementation(libs.miuix.icons.symbol.android)
     implementation(libs.miuix.preference.android)
     implementation(libs.miuix.ui.android)
     implementation(files(localLspltAar))

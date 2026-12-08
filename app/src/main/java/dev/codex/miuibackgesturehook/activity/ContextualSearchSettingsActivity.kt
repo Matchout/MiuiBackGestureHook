@@ -33,7 +33,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
@@ -43,6 +42,7 @@ import dev.codex.miuibackgesturehook.PredictiveBackPreferences
 import dev.codex.miuibackgesturehook.R
 import dev.codex.miuibackgesturehook.tile.ContextualSearchTile
 import dev.codex.miuibackgesturehook.util.MiuixProgressiveAppBarSurface
+import dev.codex.miuibackgesturehook.util.miuixTopBarScroll
 import dev.codex.miuibackgesturehook.util.rememberMiuixBlurBackdrop
 import io.github.libxposed.service.XposedService
 import java.util.concurrent.atomic.AtomicLong
@@ -66,12 +66,12 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 class ContextualSearchSettingsActivity :
@@ -457,7 +457,7 @@ private fun ContextualSearchSettingsScreen(
                             backdrop = renderedBackdrop,
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Glass.ChevronBackward,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward),
                                 modifier = Modifier
                                     .size(24.dp)
                                     .graphicsLayer {
@@ -482,8 +482,7 @@ private fun ContextualSearchSettingsScreen(
                     .fillMaxSize()
                     .consumeWindowInsets(paddingValues)
                     .scrollEndHaptic()
-                    .overScrollVertical()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    .miuixTopBarScroll(scrollBehavior),
                 state = lazyListState,
                 contentPadding = PaddingValues(
                     start = horizontalSafeInsets.calculateLeftPadding(LocalLayoutDirection.current),

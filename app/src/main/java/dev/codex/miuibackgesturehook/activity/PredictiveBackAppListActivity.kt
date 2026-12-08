@@ -83,7 +83,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -101,6 +100,7 @@ import androidx.core.graphics.drawable.toBitmap
 import dev.codex.miuibackgesturehook.ModuleApplication
 import dev.codex.miuibackgesturehook.PredictiveBackPreferences
 import dev.codex.miuibackgesturehook.R
+import dev.codex.miuibackgesturehook.util.miuixTopBarScroll
 import dev.codex.miuibackgesturehook.util.rememberMiuixBlurBackdrop
 import io.github.libxposed.service.XposedService
 import kotlinx.coroutines.Dispatchers
@@ -142,20 +142,20 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowUpDown
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Close
-import top.yukonga.miuix.kmp.icon.glass.More
-import top.yukonga.miuix.kmp.icon.glass.Search
+import top.yukonga.miuix.kmp.icon.symbol.CallOutMenu
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.material.drawGlassShadow
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -662,13 +662,14 @@ private fun PredictiveBackAppListScreen(
                     backdrop = topBarBackdrop,
                     isContentScrolled = isContentScrolled,
                     progressiveBlur = true,
+                    bandOverhang = 0.dp,
                     style = glassStyle,
                     scrollBehavior = scrollBehavior,
                     title = stringResource(R.string.predictive_back_apps_title),
                     navigationIcon = {
                         GlassIconButton(onClick = onClose) {
                             Icon(
-                                imageVector = MiuixIcons.Glass.ChevronBackward,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward),
                                 modifier = Modifier.size(24.dp),
                                 tint = MiuixTheme.colorScheme.onSurface,
                                 contentDescription = stringResource(R.string.back),
@@ -685,7 +686,7 @@ private fun PredictiveBackAppListScreen(
                             ),
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Glass.More,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.More),
                                 contentDescription = stringResource(R.string.more_options),
                                 modifier = Modifier
                                     .size(24.dp)
@@ -802,7 +803,6 @@ private fun PredictiveBackAppListScreen(
                         }
                     },
                     modifier = Modifier.fillMaxSize(),
-                    topAppBarScrollBehavior = scrollBehavior,
                     contentPadding = paddingValues,
                     refreshTexts = listOf(
                         stringResource(R.string.pull_to_refresh_hint1),
@@ -817,8 +817,7 @@ private fun PredictiveBackAppListScreen(
                             .consumeWindowInsets(paddingValues)
                             .layerBackdrop(topBarBackdrop)
                             .scrollEndHaptic()
-                            .overScrollVertical()
-                            .nestedScroll(scrollBehavior.nestedScrollConnection),
+                            .miuixTopBarScroll(scrollBehavior),
                         state = lazyListState,
                         contentPadding = PaddingValues(
                             start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
@@ -979,7 +978,7 @@ private fun PredictiveBackAppListScreen(
             anchor = moreMenuAnchor,
             anchorContent = {
                 Icon(
-                    imageVector = MiuixIcons.Glass.More,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.More),
                     contentDescription = stringResource(R.string.more_options),
                     modifier = Modifier.size(24.dp),
                     tint = MiuixTheme.colorScheme.onSurface,
@@ -1145,7 +1144,7 @@ private fun GlassSearchBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Glass.Search,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Search),
                         contentDescription = null,
                         modifier = Modifier.size(28.dp),
                         tint = mutedColor,
@@ -1166,7 +1165,7 @@ private fun GlassSearchBar(
                             modifier = Modifier.size(24.dp),
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Glass.Close,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                                 contentDescription = stringResource(R.string.clear_search),
                                 modifier = Modifier.size(16.dp * (7f / 6f)),
                                 tint = mutedColor,
@@ -1212,7 +1211,7 @@ private fun GlassOrderSelector(
             )
             Image(
                 modifier = Modifier.size(10.dp, 16.dp),
-                imageVector = MiuixIcons.Basic.ArrowUpDown,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.CallOutMenu),
                 colorFilter = ColorFilter.tint(
                     MiuixTheme.colorScheme.onSurfaceVariantActions,
                 ),

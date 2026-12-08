@@ -55,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +68,7 @@ import dev.codex.miuibackgesturehook.NativeHookStatusProtocol
 import dev.codex.miuibackgesturehook.NativeHookStatusUiState
 import dev.codex.miuibackgesturehook.PredictiveBackPreferences
 import dev.codex.miuibackgesturehook.R
+import dev.codex.miuibackgesturehook.util.miuixTopBarScroll
 import dev.codex.miuibackgesturehook.util.rememberMiuixBlurBackdrop
 import io.github.libxposed.service.XposedService
 import kotlinx.coroutines.Dispatchers
@@ -89,14 +89,14 @@ import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Close
+import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 class PredictiveBackSettingsActivity :
@@ -928,13 +928,14 @@ private fun PredictiveBackSettingsScreen(
                 backdrop = topBarBackdrop,
                 isContentScrolled = isContentScrolled,
                 progressiveBlur = true,
+                bandOverhang = 0.dp,
                 scrollBehavior = scrollBehavior,
                 title = stringResource(R.string.predictive_back_title),
                 subtitle = "v${BuildConfig.VERSION_NAME}",
                 navigationIcon = {
                     GlassIconButton(onClick = onClose) {
                         Icon(
-                            imageVector = MiuixIcons.Glass.Close,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                             modifier = Modifier.size(24.dp),
                             tint = MiuixTheme.colorScheme.onSurface,
                             contentDescription = stringResource(R.string.back),
@@ -954,8 +955,7 @@ private fun PredictiveBackSettingsScreen(
                     .fillMaxSize()
                     .consumeWindowInsets(paddingValues)
                     .scrollEndHaptic()
-                    .overScrollVertical()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    .miuixTopBarScroll(scrollBehavior),
                 state = lazyListState,
                 contentPadding = PaddingValues(
                     start = horizontalSafeInsets.calculateLeftPadding(layoutDirection),
