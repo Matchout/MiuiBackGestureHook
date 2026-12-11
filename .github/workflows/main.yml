@@ -13,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  BUILD_TOOLS_VERSION: '36.0.0'
   CTS_BRANCH: cts-tile
   DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
@@ -647,8 +648,15 @@ jobs:
            bool HandleReturnHomeHandoff(void* intent) {
                IntentGetSenderPackageFn get_sender =
           CTS_PATCH
-              git apply --check "$patch_file"
-              git apply --index "$patch_file"
+              if ! git apply --3way --index "$patch_file"; then
+                echo "::error::Could not initialize the CTS tile from the embedded patch. Review the patch diagnostics in the prepare job."
+                {
+                  printf 'The CTS initialization patch could not be applied to `%s` (feature base `%s`).\n\n' \
+                    "$(git rev-parse HEAD)" "$FEATURE_BASE"
+                  git diff --name-only --diff-filter=U | sed 's/^/- /'
+                } >> "$GITHUB_STEP_SUMMARY"
+                exit 1
+              fi
               git diff --cached --check
               git -c commit.gpgsign=false commit -m 'Add a Circle to Search Quick Settings tile'
             fi
@@ -704,7 +712,6 @@ jobs:
       run:
         shell: bash
     env:
-      BUILD_TOOLS_VERSION: '36.0.0'
       CANDIDATE: ${{ needs.prepare.outputs.candidate }}
     steps:
       - name: Check out the fork
@@ -736,6 +743,9 @@ jobs:
             exit 1
           fi
 
+      - name: Validate the candidate Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
       - name: Read the upstream Android toolchain settings
         id: toolchain
         working-directory: MiuiBackGestureHook
@@ -763,9 +773,10 @@ jobs:
               level = f"{major}.{minor}" if major >= 37 or minor else str(major)
               return f"platforms;android-{level}"
 
+          cmake_blocks = re.findall(r"^[ \t]*cmake[ \t]*\{([^{}]*)\}", app, re.MULTILINE)
           versions = {
               "NDK_VERSION": read(r'^\s*ndkVersion\s*=\s*"([a-zA-Z0-9.-]+)"\s*$', app),
-              "CMAKE_VERSION": read(r'^\s*version\s*=\s*"([\d.]+)"\s*$', app),
+              "CMAKE_VERSION": read(r'^\s*version\s*=\s*"([\d.]+)"\s*$', "\n".join(cmake_blocks)),
               "APP_MIN_SDK": read(r"^\s*minSdk\s*=\s*(\d+)\s*$", app),
           }
           with Path(os.environ["GITHUB_ENV"]).open("a") as out:
@@ -949,8 +960,6 @@ jobs:
     if: needs.build.outputs.apk_id != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      BUILD_TOOLS_VERSION: '36.0.0'
     steps:
       - name: Set up Java for signing
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -975,6 +984,7 @@ jobs:
         shell: bash
         env:
           CTS_RELEASE_SIGNING: ${{ secrets.CTS_RELEASE_SIGNING }}
+          CTS_RELEASE_CERT_SHA256: ${{ vars.CTS_RELEASE_CERT_SHA256 }}
         run: |
           if [[ -z "$CTS_RELEASE_SIGNING" ]]; then
             echo "::error::Add the CTS_RELEASE_SIGNING repository secret before running this workflow."
@@ -1029,7 +1039,20 @@ jobs:
           "$tools/apksigner" sign --ks "$signing_dir/release.p12" --ks-type PKCS12 --ks-key-alias cts-release \
             --ks-pass "file:$signing_dir/password" \
             --v4-signing-enabled false --out "$apk" "$signing_dir/aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          cert_report="$signing_dir/apk-verification.txt"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$cert_report"
+          if [[ -n "$CTS_RELEASE_CERT_SHA256" ]]; then
+            expected=${CTS_RELEASE_CERT_SHA256//:/}
+            if [[ ! "$expected" =~ ^[[:xdigit:]]{64}$ ]]; then
+              echo "::error::CTS_RELEASE_CERT_SHA256 must be a SHA-256 certificate fingerprint."
+              exit 1
+            fi
+            actual=$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "$cert_report")
+            if [[ "${actual,,}" != "${expected,,}" ]]; then
+              echo "::error::The signed APK certificate does not match CTS_RELEASE_CERT_SHA256."
+              exit 1
+            fi
+          fi
           "$tools/zipalign" -c -P 16 4 "$apk"
           size=$(du -h "$apk" | cut -f1)
           printf 'Signed release APK verified (%s).\n' "$size" >> "$GITHUB_STEP_SUMMARY"
@@ -1055,7 +1078,6 @@ jobs:
       - name: Check out the fork
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ github.repository }}
           ref: ${{ github.sha }}
           fetch-depth: 0
 
@@ -1095,7 +1117,15 @@ jobs:
             echo "::error::The CTS branch can only be fast-forwarded."
             exit 1
           fi
-          git push origin "$CANDIDATE:refs/heads/$CTS_BRANCH"
+          push_log="$RUNNER_TEMP/cts-push.log"
+          if ! git push origin "$CANDIDATE:refs/heads/$CTS_BRANCH" 2>&1 | tee "$push_log"; then
+            if grep -Eiq 'refusing to allow .* to (create( or update)?|update) workflow ' "$push_log"; then
+              echo "::error::GitHub rejected a workflow-file change for GITHUB_TOKEN. Review the workflow changes in your fork before retrying."
+              echo 'GitHub rejected a workflow-file change in the CTS candidate.' >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo 'The CTS branch push failed. The signed APK is available in this run’s Artifacts.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           printf 'Published `%s` to [%s](%s/%s/tree/%s).\n' \
               "$CANDIDATE" "$CTS_BRANCH" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$CTS_BRANCH" \
               >> "$GITHUB_STEP_SUMMARY"
