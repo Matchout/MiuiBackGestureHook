@@ -108,11 +108,12 @@ component, so launcher-owned settings do not become idle Home by package-name in
   fields equal to a reference built through the current framework API) and no other operation;
   its exact opening participant/native App direction and successful finish callback replace
   the pending-reorder proof, while the same final foreground identity checks still apply.
-- If that Recents OPEN ends while an admitted stream is held over a retained Activity stack,
+- If that Recents OPEN ends while an admitted stream is still held,
   wait for Shell idle, cancel only its exact null-navigation probe without BACK, then reuse
   the accumulated-coordinate Shell start. A released, cancelled, replaced or stale attempt
-  cannot restart. Root-task OPEN retains its existing release behavior unless the Android 17+
-  experimental Return-to-Home preview is enabled, which makes the same handoff available.
+  cannot restart. Handoff is independent of Activity count and the Return-to-Home preview
+  preference; Shell resolves the actual destination, and the optional preview runner remains
+  gated by its own preference.
 - Preserve all four navigation families: callback, cross-Activity, cross-Task and return-to-Home.
   Restore backed registry/runner wiring before inventing animation code. Missing native objects
   or unreadable shape/state do not authorize guessed Surfaces or broad compatibility rules.
@@ -156,6 +157,23 @@ component, so launcher-owned settings do not become idle Home by package-name in
   appearance across cancellation and target replacement. Experimental slide, indicator,
   haptic and material options keep their feature gates and native lifecycle; visual-only
   overlays are non-touchable and cannot select commit, change routing or force platform support.
+- Launchers that hide status content in Recents keep their own StatusBarManager disable record.
+  The native Home bar stays opaque there with only that record hiding its content. When the
+  native follow commits an App-bar target while the launcher hides, only native Folme frame
+  writes of the Home container alpha become 0 (the Home target is already 0; Folme state is
+  untouched). After such a frame is applied, system_server masks only those Recents bits of
+  the single current Home launcher's record from the merged state, so content follows the
+  App bar from the start of the card; the record itself is never edited. Any launcher request,
+  a Home-bar target, record removal or hot reload ends the override and mask. Ambiguity keeps
+  Xiaomi's timing.
+- While the launcher hides Recents content and the native follow targets the Home bar, that
+  bar has nothing to show, but SystemUI animates the content out; a fast gesture makes the
+  launcher hide just as the Home bar fades in. Native frame writes of the Home container
+  alpha then stay 0 up to native 0.6 and map 0.6..1 onto 0..1, so the final frame is opaque.
+- The optional "show status bar in Recents" opt-in (default off; unreadable preferences grant
+  nothing) masks those Recents bits of the selected launcher's record for as long as it is on,
+  and skips the Home-bar override so Xiaomi's native crossfade stays intact. The settings UI
+  offers it only on Android 17 with a selected MIUI launcher at 8.01.03.1029 or newer.
 - Status-bar follow retries a missed startup after the native Home binder completes binding.
   Recovery runs on the View owner, revalidates the exact current Home binder/injector/View,
   and respects preference/reload generations and existing App-window retirement. It never
