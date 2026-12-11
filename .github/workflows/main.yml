@@ -814,6 +814,28 @@ jobs:
           tools="$ANDROID_HOME/cmake/$CMAKE_VERSION/bin"
           ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
 
+          # Keep both AARs pinned even when Maven Central rate-limits a runner.
+          download_aar() {
+            local artifact_path="$1" expected_sha256="$2" destination="$3"
+            local partial="$destination.part" repository
+            for repository in \
+              https://repo.maven.apache.org/maven2 \
+              https://maven-central.storage-download.googleapis.com/maven2; do
+              printf 'Downloading %s from %s\n' "${artifact_path##*/}" "$repository"
+              if curl --fail --silent --show-error --location \
+                --proto '=https' --proto-redir '=https' \
+                --connect-timeout 10 --max-time 60 --retry 1 --retry-max-time 30 \
+                --output "$partial" "$repository/$artifact_path" &&
+                printf '%s  %s\n' "$expected_sha256" "$partial" | sha256sum --check; then
+                mv -f -- "$partial" "$destination"
+                return 0
+              fi
+              rm -f -- "$partial"
+            done
+            printf '::error::Could not download and verify %s from the configured repositories.\n' "${artifact_path##*/}"
+            return 1
+          }
+
           # LSPlt 2.1 originally used a compile-time 4 KB page size.
           python3 - "$source_dir" <<'PY'
           import sys
@@ -851,10 +873,8 @@ jobs:
           # LSPlt 2.1's standalone target uses Rikka's private libc++.
           cxx_archive="$RUNNER_TEMP/cxx-1.2.0.aar"
           cxx_dir="$RUNNER_TEMP/lsplt-standalone-cxx"
-          curl --fail --silent --show-error --location --retry 3 \
-            https://repo.maven.apache.org/maven2/dev/rikka/ndk/thirdparty/cxx/1.2.0/cxx-1.2.0.aar \
-            --output "$cxx_archive"
-          printf '%s  %s\n' e5e4fdab7530f1ae5601c1458265e525f05bd43f885b691ee200d800fdd731f6 "$cxx_archive" | sha256sum --check
+          download_aar dev/rikka/ndk/thirdparty/cxx/1.2.0/cxx-1.2.0.aar \
+            e5e4fdab7530f1ae5601c1458265e525f05bd43f885b691ee200d800fdd731f6 "$cxx_archive"
           mkdir -p "$cxx_dir"
           unzip -q "$cxx_archive" 'prefab/modules/cxx/include/*' \
             'prefab/modules/cxx/libs/android.arm64-v8a/libcxx.a' -d "$cxx_dir"
@@ -879,10 +899,8 @@ jobs:
 
           # Use the published AAR's Prefab layout and insert the rebuilt arm64 library.
           template="$RUNNER_TEMP/lsplt-standalone-2.1.aar"
-          curl --fail --silent --show-error --location --retry 3 \
-            https://repo.maven.apache.org/maven2/org/lsposed/lsplt/lsplt-standalone/2.1/lsplt-standalone-2.1.aar \
-            --output "$template"
-          printf '%s  %s\n' f831b3248aef571494ab4910d9a11be36f6d70bb0596c02dc0616c254e6a630f "$template" | sha256sum --check
+          download_aar org/lsposed/lsplt/lsplt-standalone/2.1/lsplt-standalone-2.1.aar \
+            f831b3248aef571494ab4910d9a11be36f6d70bb0596c02dc0616c254e6a630f "$template"
           python3 - "$template" "$build_dir" "$source_dir" <<'PY'
           import json
           import os
