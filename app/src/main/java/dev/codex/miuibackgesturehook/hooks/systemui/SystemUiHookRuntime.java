@@ -117,9 +117,15 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
 
 
     protected void installSystemUiHooks(ClassLoader classLoader) {
-        try {
+        long start = android.os.SystemClock.elapsedRealtime();
+        long recents = 0, bars = 0, shell = 0;
+        int opened = 0, reused = 0;
+        systemUiDexResolutionInFlight.incrementAndGet();
+        try (StartupDexPool<DexKitBridge>.Session session = startupDex.begin()) {
             selectSystemUiPlatformImpl(classLoader);
+            long phase = android.os.SystemClock.elapsedRealtime();
             hookRecentsBarFollow(classLoader, java.util.Collections.emptySet());
+            recents = android.os.SystemClock.elapsedRealtime() - phase;
             hookContextualSearchNavigationBar(classLoader, true, true);
             Context systemUiContext = resolveCurrentApplicationContext(classLoader);
             if (systemUiContext != null) {
@@ -132,7 +138,9 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             hookMiuiOverviewProxy(classLoader);
             hookNavigationBarTransientAutoHide(classLoader);
             hookNavigationBarTransientAppearance(classLoader);
+            phase = android.os.SystemClock.elapsedRealtime();
             hookStatusBarTransientAppearance(classLoader);
+            bars = android.os.SystemClock.elapsedRealtime() - phase;
             hookNavigationBarGestureInsets(classLoader);
             hookPlatformBackAnimationStatusBarReset(classLoader);
             hookEdgeBackGestureHandler(classLoader, true, true, true);
@@ -141,14 +149,25 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             hookNavigationBarControllerCreate(classLoader);
             hookNavigationBarControllerRemove(classLoader);
             hookNavigationBarControllerMode(classLoader);
+            phase = android.os.SystemClock.elapsedRealtime();
             hookShellBackAnimation(classLoader);
+            shell = android.os.SystemClock.elapsedRealtime() - phase;
             hookBackAnimationSendBackEvent(classLoader);
             hookDefaultTransitionHandler(classLoader);
             hookDefaultTransitionImplMerge(classLoader);
+            opened = session.opened();
+            reused = session.hits();
             moduleLog(Log.INFO, TAG, "Installed SystemUI AOSP back restoration hooks, build="
                     + BUILD_MARK + ", hooks=" + hookHandles.size());
         } catch (Throwable throwable) {
             moduleLog(Log.ERROR, TAG, "Failed to install SystemUI hooks", throwable);
+        } finally {
+            systemUiDexResolutionInFlight.decrementAndGet();
+            long total = android.os.SystemClock.elapsedRealtime() - start;
+            moduleLog(total >= 500 ? Log.WARN : Log.INFO, TAG,
+                    "SystemUI startup: totalMs=" + total + ", recentsMs=" + recents
+                            + ", statusBarMs=" + bars + ", shellMs=" + shell
+                            + ", dexOpened=" + opened + ", dexReused=" + reused);
         }
     }
 
@@ -1541,7 +1560,9 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
         systemUiDexResolutionInFlight.incrementAndGet();
         try {
             ensureDexKitLibraryLoaded();
-            try (DexKitBridge dex = DexKitBridge.create(resolveDexContainerForLoadedClass(owner))) {
+            try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(
+                    resolveDexContainerForLoadedClass(owner), DexKitBridge::create)) {
+                DexKitBridge dex = lease.get();
                 for (MethodData candidate : dex.findMethod(FindMethod.create()
                         .searchPackages("com.android.systemui.statusbar.data.repository")
                         .matcher(MethodMatcher.create().name("invokeSuspend").paramCount(1)))) {
@@ -2599,7 +2620,9 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             // library dex files, so locate the one loaded dex container that actually declares
             // the controller and search that container directly.
             String dexContainer = resolveDexContainerForLoadedClass(controllerClass);
-            try (DexKitBridge bridge = DexKitBridge.create(dexContainer)) {
+            try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(
+                    dexContainer, DexKitBridge::create)) {
+                DexKitBridge bridge = lease.get();
                 FindMethod query = FindMethod.create().matcher(
                         MethodMatcher.create()
                                 .name("onAnimationStart")

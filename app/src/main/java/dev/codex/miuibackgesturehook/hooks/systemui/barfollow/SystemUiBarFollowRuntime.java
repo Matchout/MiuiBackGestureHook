@@ -20,11 +20,13 @@ import org.luckypray.dexkit.result.FieldUsingType;
 import io.github.libxposed.api.XposedInterface;
 import dev.codex.miuibackgesturehook.PredictiveBackPreferences;
 
+import dev.codex.miuibackgesturehook.hooks.systemui.StartupDexPool;
 import dev.codex.miuibackgesturehook.hooks.systemui.SystemUiInputRuntime;
 import dev.codex.miuibackgesturehook.hooks.systemui.RecentsOpenSession;
 
 /** OS4 Recents lifecycle and optional bar adaptation. Never enables native multi-bar mode. */
 public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
+    protected final StartupDexPool<DexKitBridge> startupDex = new StartupDexPool<>();
     protected final java.util.concurrent.atomic.AtomicInteger systemUiDexResolutionInFlight =
             new java.util.concurrent.atomic.AtomicInteger();
     private static final String RECENTS = "com.android.wm.shell.recents.RecentsTransitionHandler";
@@ -263,7 +265,9 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
         systemUiDexResolutionInFlight.incrementAndGet();
         try {
             ensureDexKitLibraryLoaded();
-            try (DexKitBridge dex = DexKitBridge.create(resolveBarFollowDexContainer(controller))) {
+            try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(
+                    resolveBarFollowDexContainer(controller), DexKitBridge::create)) {
+                DexKitBridge dex = lease.get();
                 java.util.List<MethodData> matches = dex.findMethod(FindMethod.create().matcher(
                         MethodMatcher.create().declaredClass(controller.getName()).name(direction.getName()).paramCount(1)));
                 if (matches.size() != 1) throw new NoSuchMethodException("Recents direction DEX identity");
@@ -309,7 +313,9 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
     private void hookRecentsBarTargets(ClassLoader loader, Class<?> controller, Set<String> present)
             throws Throwable {
         systemUiDexResolutionInFlight.incrementAndGet();
-        try (DexKitBridge dex = DexKitBridge.create(resolveBarFollowDexContainer(controller))) {
+        try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(
+                resolveBarFollowDexContainer(controller), DexKitBridge::create)) {
+            DexKitBridge dex = lease.get();
             Class<?> runner = Class.forName("com.android.wm.shell.recents.IRecentsAnimationRunner", false, loader);
             Class<?> targetArray = java.lang.reflect.Array.newInstance(Class.forName(
                     "android.view.RemoteAnimationTarget", false, loader), 0).getClass();
@@ -373,7 +379,9 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
         Method finish = requireExactDeclaredMethod(controller, "onFinishInner", "void",
                 "android.window.WindowContainerTransaction");
         systemUiDexResolutionInFlight.incrementAndGet();
-        try (DexKitBridge dex = DexKitBridge.create(resolveBarFollowDexContainer(controller))) {
+        try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(
+                resolveBarFollowDexContainer(controller), DexKitBridge::create)) {
+            DexKitBridge dex = lease.get();
             java.util.List<MethodData> matches = dex.findMethod(FindMethod.create().matcher(
                     MethodMatcher.create().declaredClass(controller.getName()).name(finish.getName()).paramCount(1)));
             if (matches.size() != 1) throw new NoSuchMethodException("Recents finish DEX identity");
@@ -1024,7 +1032,9 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
         systemUiDexResolutionInFlight.incrementAndGet();
         try {
             ensureDexKitLibraryLoaded();
-            try (DexKitBridge dex = DexKitBridge.create(resolveBarFollowDexContainer(binder))) {
+            try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(
+                    resolveBarFollowDexContainer(binder), DexKitBridge::create)) {
+                DexKitBridge dex = lease.get();
                 java.util.List<MethodData> matches = dex.findMethod(FindMethod.create().matcher(
                         MethodMatcher.create().declaredClass(binder.getName()).name("bind").paramCount(4)));
                 if (matches.size() != 1 || !matches.get(0).getMethodInstance(loader).equals(bind))
