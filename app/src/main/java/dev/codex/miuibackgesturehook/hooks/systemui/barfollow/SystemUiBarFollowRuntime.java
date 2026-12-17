@@ -21,6 +21,7 @@ import io.github.libxposed.api.XposedInterface;
 import dev.codex.miuibackgesturehook.PredictiveBackPreferences;
 
 import dev.codex.miuibackgesturehook.hooks.systemui.StartupDexPool;
+import dev.codex.miuibackgesturehook.hooks.systemui.StartupMethods;
 import dev.codex.miuibackgesturehook.hooks.systemui.SystemUiInputRuntime;
 import dev.codex.miuibackgesturehook.hooks.systemui.RecentsOpenSession;
 
@@ -262,43 +263,41 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
             direction = candidate;
         }
         if (direction == null) throw new NoSuchMethodException("Native Recents direction callback");
-        systemUiDexResolutionInFlight.incrementAndGet();
-        try {
-            ensureDexKitLibraryLoaded();
-            try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(
-                    resolveBarFollowDexContainer(controller), DexKitBridge::create)) {
-                DexKitBridge dex = lease.get();
-                java.util.List<MethodData> matches = dex.findMethod(FindMethod.create().matcher(
-                        MethodMatcher.create().declaredClass(controller.getName()).name(direction.getName()).paramCount(1)));
-                if (matches.size() != 1) throw new NoSuchMethodException("Recents direction DEX identity");
-                MethodData target = matches.get(0);
-                if (target.getUsingFields().size() != 1
-                        || target.getUsingFields().get(0).getUsingType() != FieldUsingType.Write
-                        || !target.getUsingFields().get(0).getField().getFieldInstance(loader)
-                        .equals(controller.getDeclaredField("mWillFinishToHome")))
-                    throw new NoSuchMethodException("Recents direction no longer owns its native field");
-                java.util.List<MethodData> callers = target.getCallers();
-                if (callers.size() != 1) throw new NoSuchMethodException("Ambiguous Recents direction bridge");
-                MethodData bridgeData = callers.get(0);
-                Method bridge = bridgeData.getMethodInstance(loader);
-                if (bridge.getDeclaringClass() != controller || bridge.getReturnType() != void.class
-                        || !java.lang.reflect.Modifier.isStatic(bridge.getModifiers())
-                        || !java.util.Arrays.equals(bridge.getParameterTypes(), new Class<?>[]{controller, boolean.class}))
-                    throw new NoSuchMethodException("Recents direction bridge contract");
-                java.util.List<MethodData> dispatchers = bridgeData.getCallers();
-                if (dispatchers.size() != 1) throw new NoSuchMethodException("Ambiguous Recents direction dispatcher");
-                Method run = dispatchers.get(0).getMethodInstance(loader);
-                Class<?> runnable = run.getDeclaringClass();
-                if (!Runnable.class.isAssignableFrom(runnable) || !run.getName().equals("run")
-                        || run.getParameterCount() != 0 || run.getReturnType() != void.class
-                        || runnable.getDeclaredField("f$0").getType() != controller
-                        || runnable.getDeclaredField("f$1").getType() != boolean.class
-                        || runnable.getDeclaredField("$r8$classId").getType() != int.class)
-                    throw new NoSuchMethodException("Recents direction Runnable ownership");
-                if (!deoptimize(bridge) || !deoptimize(run))
-                    throw new IllegalStateException("Recents direction callers could not be deoptimized");
-            }
-        } finally { systemUiDexResolutionInFlight.decrementAndGet(); }
+        final Method callback = direction;
+        Method[] methods = resolveMethods("direction", controller, loader, dex -> {
+            java.util.List<MethodData> matches = dex.findMethod(FindMethod.create().matcher(
+                    MethodMatcher.create().declaredClass(controller.getName()).name(callback.getName()).paramCount(1)));
+            if (matches.size() != 1) throw new NoSuchMethodException("Recents direction DEX identity");
+            MethodData target = matches.get(0);
+            if (target.getUsingFields().size() != 1
+                    || target.getUsingFields().get(0).getUsingType() != FieldUsingType.Write
+                    || !target.getUsingFields().get(0).getField().getFieldInstance(loader)
+                    .equals(controller.getDeclaredField("mWillFinishToHome")))
+                throw new NoSuchMethodException("Recents direction no longer owns its native field");
+            java.util.List<MethodData> callers = target.getCallers();
+            if (callers.size() != 1) throw new NoSuchMethodException("Ambiguous Recents direction bridge");
+            MethodData bridgeData = callers.get(0);
+            Method bridge = bridgeData.getMethodInstance(loader);
+            java.util.List<MethodData> dispatchers = bridgeData.getCallers();
+            if (dispatchers.size() != 1) throw new NoSuchMethodException("Ambiguous Recents direction dispatcher");
+            Method run = dispatchers.get(0).getMethodInstance(loader);
+            return new Method[]{callback, bridge, run};
+        }, m -> {
+            if (m.length != 3 || !m[0].equals(callback)) throw new NoSuchMethodException("direction");
+            Method bridge = m[1], run = m[2];
+            if (bridge.getDeclaringClass() != controller || bridge.getReturnType() != void.class
+                    || !java.lang.reflect.Modifier.isStatic(bridge.getModifiers())
+                    || !java.util.Arrays.equals(bridge.getParameterTypes(), new Class<?>[]{controller, boolean.class}))
+                throw new NoSuchMethodException("Recents direction bridge contract");
+            Class<?> runnable = run.getDeclaringClass();
+            if (!Runnable.class.isAssignableFrom(runnable) || !run.getName().equals("run")
+                    || run.getParameterCount() != 0 || run.getReturnType() != void.class
+                    || runnable.getDeclaredField("f$0").getType() != controller
+                    || runnable.getDeclaredField("f$1").getType() != boolean.class
+                    || runnable.getDeclaredField("$r8$classId").getType() != int.class)
+                throw new NoSuchMethodException("Recents direction Runnable ownership");
+        });
+        fenceCallers(methods, 1);
         direction.setAccessible(true);
         if (!present.contains(BAR_REUSE_DIRECTION)) recordHookHandle(hook(direction).setId(BAR_REUSE_DIRECTION)
                 .intercept(this::handoffRecentsBarReuse));
@@ -312,10 +311,7 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
 
     private void hookRecentsBarTargets(ClassLoader loader, Class<?> controller, Set<String> present)
             throws Throwable {
-        systemUiDexResolutionInFlight.incrementAndGet();
-        try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(
-                resolveBarFollowDexContainer(controller), DexKitBridge::create)) {
-            DexKitBridge dex = lease.get();
+        Method[] methods = resolveMethods("targets", controller, loader, dex -> {
             Class<?> runner = Class.forName("com.android.wm.shell.recents.IRecentsAnimationRunner", false, loader);
             Class<?> targetArray = java.lang.reflect.Array.newInstance(Class.forName(
                     "android.view.RemoteAnimationTarget", false, loader), 0).getClass();
@@ -341,28 +337,36 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
             java.util.List<MethodData> bridges = selected.getCallers();
             if (bridges.size() != 1) throw new NoSuchMethodException("Ambiguous appeared-target bridge");
             Method bridge = bridges.get(0).getMethodInstance(loader);
+            java.util.List<MethodData> dispatchers = bridges.get(0).getCallers();
+            if (dispatchers.size() != 1) throw new NoSuchMethodException("Ambiguous appeared-target Runnable");
+            Method run = dispatchers.get(0).getMethodInstance(loader);
+            return new Method[]{selected.getMethodInstance(loader), bridge, run};
+        }, m -> {
+            if (m.length != 3 || m[0].getDeclaringClass() != controller
+                    || m[0].getReturnType() != void.class || java.lang.reflect.Modifier.isStatic(m[0].getModifiers())
+                    || !java.util.Arrays.equals(m[0].getParameterTypes(),
+                    new Class<?>[]{java.util.ArrayList.class, TransitionInfo.class}))
+                throw new NoSuchMethodException("appeared-target dispatch");
+            Method bridge = m[1], run = m[2];
             if (bridge.getDeclaringClass() != controller || bridge.getReturnType() != void.class
                     || !java.lang.reflect.Modifier.isStatic(bridge.getModifiers())
                     || !java.util.Arrays.equals(bridge.getParameterTypes(),
                     new Class<?>[]{controller, java.util.ArrayList.class, TransitionInfo.class}))
                 throw new NoSuchMethodException("Native appeared-target bridge contract");
-            java.util.List<MethodData> dispatchers = bridges.get(0).getCallers();
-            if (dispatchers.size() != 1) throw new NoSuchMethodException("Ambiguous appeared-target Runnable");
-            Method run = dispatchers.get(0).getMethodInstance(loader);
             Class<?> runnable = run.getDeclaringClass();
             if (!Runnable.class.isAssignableFrom(runnable) || !run.getName().equals("run")
                     || run.getReturnType() != void.class || run.getParameterCount() != 0
                     || runnable.getDeclaredField("f$0").getType() != controller
                     || runnable.getDeclaredField("f$1").getType() != Object.class
                     || runnable.getDeclaredField("f$2").getType() != Object.class
-                    || runnable.getDeclaredField("$r8$classId").getType() != int.class
-                    || !deoptimize(bridge) || !deoptimize(run))
+                    || runnable.getDeclaredField("$r8$classId").getType() != int.class)
                 throw new IllegalStateException("Native appeared-target caller could not be fenced");
-            Method method = selected.getMethodInstance(loader);
-            method.setAccessible(true);
-            if (!present.contains(BAR_REUSE_TARGETS)) recordHookHandle(hook(method).setId(BAR_REUSE_TARGETS)
-                    .intercept(this::observeRecentsBarTargets));
-        } finally { systemUiDexResolutionInFlight.decrementAndGet(); }
+        });
+        fenceCallers(methods, 1);
+        Method method = methods[0];
+        method.setAccessible(true);
+        if (!present.contains(BAR_REUSE_TARGETS)) recordHookHandle(hook(method).setId(BAR_REUSE_TARGETS)
+                .intercept(this::observeRecentsBarTargets));
     }
 
     private void hookRecentsOpenFinish(ClassLoader loader, Class<?> controller, Set<String> present)
@@ -378,10 +382,7 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
                 "android.os.IBinder", "boolean", "android.view.SurfaceControl$Transaction");
         Method finish = requireExactDeclaredMethod(controller, "onFinishInner", "void",
                 "android.window.WindowContainerTransaction");
-        systemUiDexResolutionInFlight.incrementAndGet();
-        try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(
-                resolveBarFollowDexContainer(controller), DexKitBridge::create)) {
-            DexKitBridge dex = lease.get();
+        Method[] methods = resolveMethods("finish", controller, loader, dex -> {
             java.util.List<MethodData> matches = dex.findMethod(FindMethod.create().matcher(
                     MethodMatcher.create().declaredClass(controller.getName()).name(finish.getName()).paramCount(1)));
             if (matches.size() != 1) throw new NoSuchMethodException("Recents finish DEX identity");
@@ -395,20 +396,55 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
                         && invoked.getName().equals("onTransitionFinished")) callback = true;
             }
             if (!cleanup || !callback) throw new NoSuchMethodException("Recents finish no longer owns cleanup/callback");
+            java.util.List<Method> result = new java.util.ArrayList<>();
+            result.add(finish);
             for (MethodData caller : target.getCallers()) {
-                if (!deoptimize(caller.getMethodInstance(loader)))
-                    throw new IllegalStateException("Recents finish caller not deoptimized");
-                for (MethodData dispatcher : caller.getCallers())
-                    if (!deoptimize(dispatcher.getMethodInstance(loader)))
-                        throw new IllegalStateException("Recents finish dispatcher not deoptimized");
+                result.add(caller.getMethodInstance(loader));
+                for (MethodData dispatcher : caller.getCallers()) result.add(dispatcher.getMethodInstance(loader));
             }
-        } finally { systemUiDexResolutionInFlight.decrementAndGet(); }
+            return result.toArray(new Method[0]);
+        }, m -> {
+            if (m.length < 1 || !m[0].equals(finish)) throw new NoSuchMethodException("finish");
+        });
+        fenceCallers(methods, 1);
         if (!present.contains(RECENTS_OPEN_FINISH)) recordHookHandle(hook(finish).setId(RECENTS_OPEN_FINISH)
                 .intercept(this::observeRecentsOpenFinish));
         if (!present.contains(RECENTS_OPEN_FINISH_START)) recordHookHandle(hook(start).setId(RECENTS_OPEN_FINISH_START)
                 .intercept(this::observeRecentsOpenFinishStart));
         if (!present.contains(RECENTS_OPEN_FINISH_CONSUMED)) recordHookHandle(hook(consumed).setId(RECENTS_OPEN_FINISH_CONSUMED)
                 .intercept(this::observeRecentsOpenFinishConsumed));
+    }
+
+    protected final ThreadLocal<StartupMethods> startupMethods = new ThreadLocal<>();
+
+    @FunctionalInterface
+    protected interface DexQuery { Method[] run(DexKitBridge dex) throws Throwable; }
+
+    protected final Method[] resolveMethods(String key, Class<?> owner, ClassLoader loader,
+            DexQuery query, StartupMethods.Check check) throws Throwable {
+        systemUiDexResolutionInFlight.incrementAndGet();
+        try {
+            String path = resolveBarFollowDexContainer(owner);
+            StartupMethods.Scan scan = () -> {
+                ensureDexKitLibraryLoaded();
+                try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(path, DexKitBridge::create)) {
+                    return query.run(lease.get());
+                }
+            };
+            StartupMethods cache = startupMethods.get();
+            if (cache != null) return cache.resolve(key, path, loader, scan, check);
+            Method[] methods = scan.run();
+            check.validate(methods);
+            return methods;
+        } finally {
+            systemUiDexResolutionInFlight.decrementAndGet();
+        }
+    }
+
+    private void fenceCallers(Method[] methods, int start) {
+        for (int i = start; i < methods.length; i++)
+            if (!deoptimize(methods[i]))
+                throw new IllegalStateException("Cannot deoptimize " + methods[i]);
     }
 
     protected abstract String resolveBarFollowDexContainer(Class<?> target) throws Throwable;
@@ -1029,24 +1065,23 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
         if (bind.getReturnType() != void.class || !binder.getDeclaredField("mInjector").getType()
                 .getName().equals("com.android.systemui.statusbar.pipeline.shared.ui.binder.HomeStatusBarViewBinderInjector"))
             throw new NoSuchMethodException("Native Home status-bar bind contract changed");
-        systemUiDexResolutionInFlight.incrementAndGet();
-        try {
-            ensureDexKitLibraryLoaded();
-            try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(
-                    resolveBarFollowDexContainer(binder), DexKitBridge::create)) {
-                DexKitBridge dex = lease.get();
-                java.util.List<MethodData> matches = dex.findMethod(FindMethod.create().matcher(
-                        MethodMatcher.create().declaredClass(binder.getName()).name("bind").paramCount(4)));
-                if (matches.size() != 1 || !matches.get(0).getMethodInstance(loader).equals(bind))
-                    throw new NoSuchMethodException("Native Home bind DEX identity changed");
-                java.util.List<MethodData> callers = matches.get(0).getCallers();
-                if (callers.isEmpty()) throw new NoSuchMethodException("Native Home bind caller missing");
-                for (MethodData caller : callers) {
-                    if (!deoptimize(caller.getMethodInstance(loader)))
-                        throw new IllegalStateException("Native Home bind caller could not be deoptimized");
-                }
+        Method[] methods = resolveMethods("homeBind", binder, loader, dex -> {
+            java.util.List<MethodData> matches = dex.findMethod(FindMethod.create().matcher(
+                    MethodMatcher.create().declaredClass(binder.getName()).name("bind").paramCount(4)));
+            if (matches.size() != 1 || !matches.get(0).getMethodInstance(loader).equals(bind))
+                throw new NoSuchMethodException("Native Home bind DEX identity changed");
+            java.util.List<MethodData> callers = matches.get(0).getCallers();
+            if (callers.isEmpty()) throw new NoSuchMethodException("Native Home bind caller missing");
+            java.util.List<Method> result = new java.util.ArrayList<>();
+            result.add(bind);
+            for (MethodData caller : callers) {
+                result.add(caller.getMethodInstance(loader));
             }
-        } finally { systemUiDexResolutionInFlight.decrementAndGet(); }
+            return result.toArray(new Method[0]);
+        }, m -> {
+            if (m.length < 2 || !m[0].equals(bind)) throw new NoSuchMethodException("homeBind");
+        });
+        fenceCallers(methods, 1);
         if (!present.contains(BAR_HOME_BOUND)) recordHookHandle(hook(bind).setId(BAR_HOME_BOUND)
                 .intercept(this::homeBarBound));
         moduleLog(Log.INFO, TAG, "Native Home status-bar bind readiness hook ready");

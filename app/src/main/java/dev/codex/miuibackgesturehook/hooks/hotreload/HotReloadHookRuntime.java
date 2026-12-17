@@ -1334,7 +1334,8 @@ public abstract class HotReloadHookRuntime extends SystemServerHookRuntime {
                 + ", sourceDir=" + param.getApplicationInfo().sourceDir);
         switch (loadedPackage) {
             case SYSTEM_UI:
-                installSystemUiHooks(param.getDefaultClassLoader());
+                installSystemUiHooks(param.getDefaultClassLoader(),
+                        param.getApplicationInfo().deviceProtectedDataDir);
                 break;
             case MIUI_HOME:
             case POCO_HOME:

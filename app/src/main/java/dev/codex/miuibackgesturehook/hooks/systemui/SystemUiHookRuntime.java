@@ -116,10 +116,17 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
     };
 
 
-    protected void installSystemUiHooks(ClassLoader classLoader) {
+    protected void installSystemUiHooks(ClassLoader classLoader, String deviceDataDir) {
         long start = android.os.SystemClock.elapsedRealtime();
         long recents = 0, bars = 0, shell = 0;
         int opened = 0, reused = 0;
+        StartupMethods previous = startupMethods.get();
+        StartupMethods cache = new StartupMethods(deviceDataDir, BUILD_MARK + "|" + Build.FINGERPRINT,
+                "com.android.wm.shell.recents.RecentsTransitionHandler$RecentsController",
+                "com.android.systemui.statusbar.pipeline.shared.ui.binder.HomeStatusBarViewBinderImpl",
+                "com.android.systemui.statusbar.data.repository.StatusBarModePerDisplayRepositoryImpl",
+                BACK_ANIMATION_CONTROLLER);
+        startupMethods.set(cache);
         systemUiDexResolutionInFlight.incrementAndGet();
         try (StartupDexPool<DexKitBridge>.Session session = startupDex.begin()) {
             selectSystemUiPlatformImpl(classLoader);
@@ -163,11 +170,14 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             moduleLog(Log.ERROR, TAG, "Failed to install SystemUI hooks", throwable);
         } finally {
             systemUiDexResolutionInFlight.decrementAndGet();
+            if (previous == null) startupMethods.remove();
+            else startupMethods.set(previous);
+            cache.save();
             long total = android.os.SystemClock.elapsedRealtime() - start;
-            moduleLog(total >= 500 ? Log.WARN : Log.INFO, TAG,
+            moduleLog(Log.WARN, TAG,
                     "SystemUI startup: totalMs=" + total + ", recentsMs=" + recents
                             + ", statusBarMs=" + bars + ", shellMs=" + shell
-                            + ", dexOpened=" + opened + ", dexReused=" + reused);
+                            + ", dexOpened=" + opened + ", dexReused=" + reused + cache.summary());
         }
     }
 
@@ -1556,40 +1566,41 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
         Class<?> owner = Class.forName(repository, false, loader);
         Class<?> model = Class.forName("com.android.systemui.statusbar.data.model.StatusBarAppearance", false, loader);
         Field mode = model.getDeclaredField("mode");
-        Method result = null;
-        systemUiDexResolutionInFlight.incrementAndGet();
-        try {
-            ensureDexKitLibraryLoaded();
-            try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(
-                    resolveDexContainerForLoadedClass(owner), DexKitBridge::create)) {
-                DexKitBridge dex = lease.get();
-                for (MethodData candidate : dex.findMethod(FindMethod.create()
-                        .searchPackages("com.android.systemui.statusbar.data.repository")
-                        .matcher(MethodMatcher.create().name("invokeSuspend").paramCount(1)))) {
-                    boolean writesMode = false;
-                    for (org.luckypray.dexkit.result.UsingFieldData field : candidate.getUsingFields())
-                        if (field.getUsingType() == org.luckypray.dexkit.result.FieldUsingType.Write
-                                && field.getField().getFieldInstance(loader).equals(mode))
-                            writesMode = true;
-                    if (!writesMode) continue;
-                    Class<?> reducer = candidate.getMethodInstance(loader).getDeclaringClass();
-                    if (!reducer.getName().startsWith(repository + "$")
-                            || reducer.getDeclaredField("this$0").getType() != owner
-                            || reducer.getDeclaredField("L$1").getType() != Object.class
-                            || reducer.getDeclaredField("label").getType() != int.class) continue;
-                    Method invoke = reducer.getDeclaredMethod("invoke", Object.class, Object.class, Object.class);
-                    if (invoke.getReturnType() != Object.class) continue;
-                    if (result != null)
-                        throw new NoSuchMethodException("Ambiguous native status appearance reducer");
-                    result = invoke;
-                }
+        return resolveMethods("reducer", owner, loader, dex -> {
+            Method result = null;
+            for (MethodData candidate : dex.findMethod(FindMethod.create()
+                    .searchPackages("com.android.systemui.statusbar.data.repository")
+                    .matcher(MethodMatcher.create().name("invokeSuspend").paramCount(1)))) {
+                boolean writesMode = false;
+                for (org.luckypray.dexkit.result.UsingFieldData field : candidate.getUsingFields())
+                    if (field.getUsingType() == org.luckypray.dexkit.result.FieldUsingType.Write
+                            && field.getField().getFieldInstance(loader).equals(mode))
+                        writesMode = true;
+                if (!writesMode) continue;
+                Class<?> reducer = candidate.getMethodInstance(loader).getDeclaringClass();
+                if (!reducer.getName().startsWith(repository + "$")
+                        || reducer.getDeclaredField("this$0").getType() != owner
+                        || reducer.getDeclaredField("L$1").getType() != Object.class
+                        || reducer.getDeclaredField("label").getType() != int.class) continue;
+                Method invoke = reducer.getDeclaredMethod("invoke", Object.class, Object.class, Object.class);
+                if (invoke.getReturnType() != Object.class) continue;
+                if (result != null)
+                    throw new NoSuchMethodException("Ambiguous native status appearance reducer");
+                result = invoke;
             }
-        } finally {
-            systemUiDexResolutionInFlight.decrementAndGet();
-        }
-        if (result == null)
-            throw new NoSuchMethodException("Native status appearance array reducer");
-        return result;
+            if (result == null) throw new NoSuchMethodException("Native status appearance array reducer");
+            return new Method[]{result};
+        }, m -> {
+            if (m.length != 1) throw new NoSuchMethodException("status reducer count");
+            Class<?> reducer = m[0].getDeclaringClass();
+            if (!reducer.getName().startsWith(repository + "$")
+                    || reducer.getDeclaredField("this$0").getType() != owner
+                    || reducer.getDeclaredField("L$1").getType() != Object.class
+                    || reducer.getDeclaredField("label").getType() != int.class
+                    || !reducer.getDeclaredMethod("invoke", Object.class, Object.class, Object.class).equals(m[0])
+                    || m[0].getReturnType() != Object.class)
+                throw new NoSuchMethodException("status reducer identity");
+        })[0];
     }
 
     protected Object preserveTransientStatusBarAppearanceArray(XposedInterface.Chain chain) throws Throwable {
@@ -2611,50 +2622,38 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
     private Method resolvePreparedBackTargetArrivalWithDexKit(
             ClassLoader classLoader, Class<?> controllerClass, Class<?> runnerStub)
             throws Throwable {
-        Method resolved = null;
-        systemUiDexResolutionInFlight.incrementAndGet();
-        try {
-            ensureDexKitLibraryLoaded();
-            // BackAnimationController lives in a shared Shell jar on Android 17, not in the
-            // SystemUI APK. DexKit's ClassLoader bridge does not necessarily expose shared
-            // library dex files, so locate the one loaded dex container that actually declares
-            // the controller and search that container directly.
-            String dexContainer = resolveDexContainerForLoadedClass(controllerClass);
-            try (StartupDexPool.Lease<DexKitBridge> lease = startupDex.acquire(
-                    dexContainer, DexKitBridge::create)) {
-                DexKitBridge bridge = lease.get();
-                FindMethod query = FindMethod.create().matcher(
-                        MethodMatcher.create()
-                                .name("onAnimationStart")
-                                .paramCount(3));
-                for (MethodData candidate : bridge.findMethod(query)) {
-                    Method method;
-                    try {
-                        method = candidate.getMethodInstance(classLoader);
-                        validatePreparedBackTargetArrivalSignature(method);
-                        validatePreparedBackTargetArrivalAdapter(
-                                method.getDeclaringClass(), controllerClass, runnerStub);
-                    } catch (Throwable ignored) {
-                        // The method name and arity are intentionally only a Dex search key.
-                        // Require the complete callback and owner contract after loading it.
-                        continue;
-                    }
-                    if (resolved != null && !resolved.equals(method)) {
-                        throw new IllegalStateException(
-                                "Ambiguous back animation runner adapters: "
-                                        + resolved + " and " + method);
-                    }
-                    resolved = method;
+        return resolveMethods("arrival", controllerClass, classLoader, bridge -> {
+            Method resolved = null;
+            FindMethod query = FindMethod.create().matcher(
+                    MethodMatcher.create()
+                            .name("onAnimationStart")
+                            .paramCount(3));
+            for (MethodData candidate : bridge.findMethod(query)) {
+                Method method;
+                try {
+                    method = candidate.getMethodInstance(classLoader);
+                    validatePreparedBackTargetArrivalSignature(method);
+                    validatePreparedBackTargetArrivalAdapter(
+                            method.getDeclaringClass(), controllerClass, runnerStub);
+                } catch (Throwable ignored) {
+                    // The method name and arity are intentionally only a Dex search key.
+                    // Require the complete callback and owner contract after loading it.
+                    continue;
                 }
+                if (resolved != null && !resolved.equals(method)) {
+                    throw new IllegalStateException(
+                            "Ambiguous back animation runner adapters: "
+                                    + resolved + " and " + method);
+                }
+                resolved = method;
             }
-        } finally {
-            systemUiDexResolutionInFlight.decrementAndGet();
-        }
-        if (resolved == null) {
-            throw new NoSuchMethodException(
-                    "No exact BackAnimationController runner adapter found");
-        }
-        return resolved;
+            if (resolved == null) throw new NoSuchMethodException("No exact BackAnimationController runner adapter found");
+            return new Method[]{resolved};
+        }, m -> {
+            if (m.length != 1) throw new NoSuchMethodException("back runner count");
+            validatePreparedBackTargetArrivalSignature(m[0]);
+            validatePreparedBackTargetArrivalAdapter(m[0].getDeclaringClass(), controllerClass, runnerStub);
+        })[0];
     }
 
     @Override
@@ -2690,7 +2689,9 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                 } catch (Throwable ignored) {
                     continue;
                 }
-                if (dexFile == null || !dexFileDeclaresClass(dexFile, targetName)) {
+                StartupMethods cache = startupMethods.get();
+                if (dexFile == null || !(cache == null ? dexFileDeclaresClass(dexFile, targetName)
+                        : cache.declares(dexFile, targetName))) {
                     continue;
                 }
                 Method getName = dexFile.getClass().getMethod("getName");
