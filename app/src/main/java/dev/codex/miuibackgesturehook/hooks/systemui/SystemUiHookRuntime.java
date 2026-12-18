@@ -881,13 +881,15 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
         }
         Object animatorListObject = ((Map<?, ?>) animationsObject).get(token);
         if (!(animatorListObject instanceof List)) {
-            moduleLog(Log.INFO, TAG, "Skipped Xiaomi OPEN snapshot without animator list"
-                    + ", token=" + shortObject(token)
-                    + ", mapClass=" + animationsObject.getClass().getName()
-                    + ", mapSize=" + ((Map<?, ?>) animationsObject).size()
-                    + ", containsToken="
-                    + ((Map<?, ?>) animationsObject).containsKey(token)
-                    + ", value=" + shortObject(animatorListObject));
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Skipped Xiaomi OPEN snapshot without animator list"
+                        + ", token=" + shortObject(token)
+                        + ", mapClass=" + animationsObject.getClass().getName()
+                        + ", mapSize=" + ((Map<?, ?>) animationsObject).size()
+                        + ", containsToken="
+                        + ((Map<?, ?>) animationsObject).containsKey(token)
+                        + ", value=" + shortObject(animatorListObject));
+            }
             return;
         }
         List<?> animatorList = (List<?>) animatorListObject;
@@ -906,9 +908,11 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
         int originalSize = originalSizeObject instanceof Number
                 ? ((Number) originalSizeObject).intValue() : 0;
         if (animators.length == 0) {
-            moduleLog(Log.INFO, TAG, "Skipped Xiaomi OPEN snapshot with empty animator list"
-                    + ", token=" + shortObject(token)
-                    + ", originalAnimatorCount=" + originalSize);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Skipped Xiaomi OPEN snapshot with empty animator list"
+                        + ", token=" + shortObject(token)
+                        + ", originalAnimatorCount=" + originalSize);
+            }
             return;
         }
         long generation = openSnapshotGeneration.get();
@@ -945,9 +949,11 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                 return;
             }
             if (snapshot.animators.length != snapshot.originalAnimatorCount) {
-                moduleLog(Log.INFO, TAG, "Skipped partial Xiaomi OPEN transition snapshot"
-                        + ", currentAnimatorCount=" + snapshot.animators.length
-                        + ", originalAnimatorCount=" + snapshot.originalAnimatorCount);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Skipped partial Xiaomi OPEN transition snapshot"
+                            + ", currentAnimatorCount=" + snapshot.animators.length
+                            + ", originalAnimatorCount=" + snapshot.originalAnimatorCount);
+                }
                 invalidateOpenTransitionSnapshot(snapshot, "partialAnimationSet");
                 return;
             }
@@ -973,9 +979,11 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                 invalidateOpenTransitionSnapshot(snapshot, "activationRace");
                 return;
             }
-            moduleLog(Log.INFO, TAG, "Published reversible Xiaomi OPEN transition snapshot"
-                    + ", animatorCount=" + snapshot.animators.length
-                    + ", info=" + shortObject(snapshot.transitionInfo));
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Published reversible Xiaomi OPEN transition snapshot"
+                        + ", animatorCount=" + snapshot.animators.length
+                        + ", info=" + shortObject(snapshot.transitionInfo));
+            }
         } catch (Throwable throwable) {
             invalidateOpenTransitionSnapshot(snapshot, "verificationFailure");
             moduleLog(Log.WARN, TAG, "Failed to verify Xiaomi OPEN transition snapshot",
@@ -1060,9 +1068,11 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                         + ", reason=" + reason, throwable);
             }
         }
-        moduleLog(Log.INFO, TAG, "Invalidated Xiaomi OPEN transition snapshot"
-                + ", reason=" + reason
-                + ", animatorCount=" + snapshot.animationCount());
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "Invalidated Xiaomi OPEN transition snapshot"
+                    + ", reason=" + reason
+                    + ", animatorCount=" + snapshot.animationCount());
+        }
         if (previousState == OPEN_SNAPSHOT_ACTIVE && normalEnd) {
             long handoffEpoch = openSnapshotLifecycleEpoch.incrementAndGet();
             new Handler(Looper.getMainLooper()).post(() -> {
@@ -1122,9 +1132,11 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
         }
         runningOpenTransitions.clear();
         if (count > 0) {
-            moduleLog(Log.INFO, TAG, "Cleared Xiaomi OPEN transition snapshots"
-                    + ", reason=" + reason
-                    + ", count=" + count);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Cleared Xiaomi OPEN transition snapshots"
+                        + ", reason=" + reason
+                        + ", count=" + count);
+            }
         }
     }
 
@@ -1198,10 +1210,12 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             legacyBackGuardPhase = BACK_GUARD_WAIT_MERGE;
             legacyBackGuardDeadlineUptime = now + LEGACY_BACK_MERGE_TIMEOUT_MS;
         }
-        moduleLog(Log.INFO, TAG, "Armed Xiaomi interruption BACK correlation"
-                + ", attempt=" + attempt.id
-                + ", controller=" + shortObject(controller)
-                + ", runningInfo=" + shortObject(runningInfo));
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "Armed Xiaomi interruption BACK correlation"
+                    + ", attempt=" + attempt.id
+                    + ", controller=" + shortObject(controller)
+                    + ", runningInfo=" + shortObject(runningInfo));
+        }
         scheduleLegacyBackGuardExpiry(attempt, LEGACY_BACK_MERGE_TIMEOUT_MS);
         return attempt;
     }
@@ -1236,10 +1250,12 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                     + ", elapsedMs=" + (now - correlated.startedUptime));
             return;
         }
-        moduleLog(Log.INFO, TAG, "Correlated Xiaomi OPEN/CLOSE reverse merge"
-                + ", attempt=" + correlated.id
-                + ", elapsedMs=" + (now - correlated.startedUptime)
-                + ", duplicatePairDeadlineMs=" + DUPLICATE_BACK_PAIR_TIMEOUT_MS);
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "Correlated Xiaomi OPEN/CLOSE reverse merge"
+                    + ", attempt=" + correlated.id
+                    + ", elapsedMs=" + (now - correlated.startedUptime)
+                    + ", duplicatePairDeadlineMs=" + DUPLICATE_BACK_PAIR_TIMEOUT_MS);
+        }
         scheduleLegacyBackGuardExpiry(correlated, DUPLICATE_BACK_PAIR_TIMEOUT_MS);
     }
 
@@ -1294,8 +1310,10 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
         if ("down".equals(outcome)) {
             scheduleLegacyBackGuardExpiry(attempt, DUPLICATE_BACK_UP_INTERVAL_MS);
         } else if ("pair".equals(outcome)) {
-            moduleLog(Log.INFO, TAG, "Consumed one correlated duplicate BACK pair"
-                    + ", attempt=" + attempt.id);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Consumed one correlated duplicate BACK pair"
+                        + ", attempt=" + attempt.id);
+            }
         } else if (outcome != null) {
             moduleLog(Log.WARN, TAG, "Released Xiaomi duplicate BACK guard"
                     + ", attempt=" + attempt.id
@@ -1319,9 +1337,11 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             phase = legacyBackGuardPhase;
             resetLegacyBackGuardLocked();
         }
-        moduleLog(Log.INFO, TAG, "Expired Xiaomi duplicate BACK guard"
-                + ", attempt=" + expectedAttempt.id
-                + ", phase=" + phase);
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "Expired Xiaomi duplicate BACK guard"
+                    + ", attempt=" + expectedAttempt.id
+                    + ", phase=" + phase);
+        }
     }
 
     protected void clearLegacyBackGuard(String reason) {
@@ -1333,10 +1353,12 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             resetLegacyBackGuardLocked();
         }
         if (phase != BACK_GUARD_IDLE && attempt != null) {
-            moduleLog(Log.INFO, TAG, "Cleared Xiaomi duplicate BACK guard"
-                    + ", attempt=" + attempt.id
-                    + ", phase=" + phase
-                    + ", reason=" + reason);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Cleared Xiaomi duplicate BACK guard"
+                        + ", attempt=" + attempt.id
+                        + ", phase=" + phase
+                        + ", reason=" + reason);
+            }
         }
     }
 
@@ -2798,10 +2820,12 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
         }
         Object result = chain.proceed();
         if (navigationType == TYPE_CROSS_TASK) {
-            moduleLog(Log.INFO, TAG, "Cross-task remote targets arrived"
-                    + ", token=" + shortObject(token)
-                    + ", apps=" + describeRemoteAnimationTargets(apps)
-                    + ", finishedCallback=" + shortObject(finishedCallback));
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Cross-task remote targets arrived"
+                        + ", token=" + shortObject(token)
+                        + ", apps=" + describeRemoteAnimationTargets(apps)
+                        + ", finishedCallback=" + shortObject(finishedCallback));
+            }
             logCrossTaskTargetDiagnostics();
         }
         if (controller != null && token != null) {
@@ -3583,6 +3607,7 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             moduleLog(Log.WARN, TAG, "Cross-task diagnostic missing registry animation");
             return;
         }
+        if (!moduleLogEnabled(Log.INFO)) return;
         Object closingTarget = readFieldOrNull(animation, "mClosingTarget");
         Object enteringTarget = readFieldOrNull(animation, "mEnteringTarget");
         moduleLog(Log.INFO, TAG, "Cross-task exact targets"
@@ -4215,8 +4240,10 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             miuixSlideLastProgressSampleMs = 0L;
             miuixSlideArmedAnimation = new WeakReference<>(animation);
             miuixSlideAnimActive = true;
-            moduleLog(Log.INFO, TAG, "Armed miuix slide back animation"
-                    + ", width=" + width + ", rtl=" + rtl);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Armed miuix slide back animation"
+                        + ", width=" + width + ", rtl=" + rtl);
+            }
         } catch (Throwable throwable) {
             miuixSlideAnimActive = false;
             moduleLog(Log.WARN, TAG, "Failed to arm miuix slide geometry", throwable);
@@ -4279,11 +4306,13 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             } finally {
                 oneUiCrossTaskRegistrationReentry = false;
             }
-            moduleLog(Log.INFO, TAG, "Armed One UI CrossTask gesture"
-                    + ", animation=" + shortObject(animation)
-                    + ", task=" + session.closingTaskId
-                    + "->" + session.enteringTaskId
-                    + ", impl=" + requireSystemUiPlatformImpl().name());
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Armed One UI CrossTask gesture"
+                        + ", animation=" + shortObject(animation)
+                        + ", task=" + session.closingTaskId
+                        + "->" + session.enteringTaskId
+                        + ", impl=" + requireSystemUiPlatformImpl().name());
+            }
             return true;
         } catch (Throwable throwable) {
             oneUiCrossTaskSession.set(null);
@@ -4578,8 +4607,10 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             });
             session.settleAnimator = animator;
             animator.start();
-            moduleLog(Log.INFO, TAG, "Started One UI CrossTask commit settle"
-                    + ", durationMs=" + ONEUI_CROSS_TASK_SETTLE_DURATION_MS);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Started One UI CrossTask commit settle"
+                        + ", durationMs=" + ONEUI_CROSS_TASK_SETTLE_DURATION_MS);
+            }
             return null;
         } catch (Throwable throwable) {
             restoreOneUiNativeProgress(session);
@@ -6469,9 +6500,11 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                     || ((Number) type).intValue() == TRANSIT_CLOSE)
                     && findReturnHomeClosingChange((TransitionInfo) info,
                             ((ReturnHomeHandoff) merge[2]).taskId) != null) {
-                moduleLog(Log.INFO, TAG, "Rejected RETURN_TO_HOME CLOSE merge for Xiaomi"
-                        + ", transitionDebugId=" + readTransitionDebugId(info)
-                        + ", type=" + type);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Rejected RETURN_TO_HOME CLOSE merge for Xiaomi"
+                            + ", transitionDebugId=" + readTransitionDebugId(info)
+                            + ", type=" + type);
+                }
                 return Boolean.TRUE;
             }
         } catch (Throwable throwable) {
@@ -6590,9 +6623,11 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             invokeAnyMethod(definitions, "set",
                     new Object[]{Integer.valueOf(TYPE_RETURN_TO_HOME), runner});
             returnHomePreviewAnimation = animation;
-            moduleLog(Log.INFO, TAG, "Installed RETURN_TO_HOME preview runner"
-                    + ", animation=" + shortObject(animation)
-                    + ", runner=" + shortObject(runner));
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Installed RETURN_TO_HOME preview runner"
+                        + ", animation=" + shortObject(animation)
+                        + ", runner=" + shortObject(runner));
+            }
             return true;
         } catch (Throwable throwable) {
             moduleLog(Log.WARN, TAG, "Failed to install RETURN_TO_HOME preview runner",
@@ -6844,9 +6879,11 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             returnHomeScrim = null;
             moduleLog(Log.WARN, TAG, "Failed to create RETURN_TO_HOME scrim", throwable);
         }
-        moduleLog(Log.INFO, TAG, "Started RETURN_TO_HOME preview"
-                + ", taskId=" + closing.taskId + ", bounds=" + startTaskRect
-                + ", homeTask=" + (returnHomeTaskLeash != null));
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "Started RETURN_TO_HOME preview"
+                    + ", taskId=" + closing.taskId + ", bounds=" + startTaskRect
+                    + ", homeTask=" + (returnHomeTaskLeash != null));
+        }
         return null;
     }
 
@@ -6936,10 +6973,12 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                 (Float) readField(animation, "mCornerRadius"),
                 returnHomeHandoffSequence.incrementAndGet());
         returnHomeHandoff = handoff;
-        moduleLog(Log.INFO, TAG, "Committed RETURN_TO_HOME preview"
-                + ", taskId=" + handoff.taskId
-                + ", rect=" + handoff.rect.toShortString()
-                + ", sequence=" + handoff.sequence);
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "Committed RETURN_TO_HOME preview"
+                    + ", taskId=" + handoff.taskId
+                    + ", rect=" + handoff.rect.toShortString()
+                    + ", sequence=" + handoff.sequence);
+        }
         sendReturnHomeHandoff((Context) readField(animation, "mContext"), handoff);
         // A CLOSE that never reaches the merge must not leave the card frozen.
         new Handler(Looper.myLooper()).postDelayed(() -> {
@@ -7051,10 +7090,12 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
         startTransaction.merge((SurfaceControl.Transaction) finishOpen);
         handoff.closeInfo = info;
         handoff.transferred = true;
-        moduleLog(Log.INFO, TAG, "Transferred RETURN_TO_HOME preview into CLOSE start"
-                + ", taskId=" + handoff.taskId
-                + ", transitionDebugId=" + readTransitionDebugId(info)
-                + ", rect=" + handoff.rect.toShortString());
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "Transferred RETURN_TO_HOME preview into CLOSE start"
+                    + ", taskId=" + handoff.taskId
+                    + ", transitionDebugId=" + readTransitionDebugId(info)
+                    + ", rect=" + handoff.rect.toShortString());
+        }
         return chain.proceed();
     }
 
@@ -7101,9 +7142,11 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             }
             handoff.placed = true;
             scheduleReturnHomeBackgroundFallback(handoff);
-            moduleLog(Log.INFO, TAG, "Placed RETURN_TO_HOME card on CLOSE wrapper leash"
-                    + ", taskId=" + handoff.taskId + ", wrapper=" + wrapper
-                    + ", rect=" + handoff.rect.toShortString());
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Placed RETURN_TO_HOME card on CLOSE wrapper leash"
+                        + ", taskId=" + handoff.taskId + ", wrapper=" + wrapper
+                        + ", rect=" + handoff.rect.toShortString());
+            }
         } else if (handoff.homeWrapper == null
                 && ((Integer) invokeMethod(task, "getActivityType", new Class<?>[0],
                         new Object[0])) == ACTIVITY_TYPE_HOME_VALUE) {
@@ -7116,8 +7159,10 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
             handoff.homeWrapper = wrapper;
             new Handler(handoff.looper).postDelayed(
                     () -> releaseReturnHomeBackground(handoff), RETURN_HOME_HOME_REVEAL_MS);
-            moduleLog(Log.INFO, TAG, "Kept RETURN_TO_HOME Home visible beneath the scrim"
-                    + ", homeTaskId=" + task.taskId + ", homeWrapper=" + wrapper);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Kept RETURN_TO_HOME Home visible beneath the scrim"
+                        + ", homeTaskId=" + task.taskId + ", homeWrapper=" + wrapper);
+            }
         }
         return result;
     }
@@ -7142,8 +7187,10 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
         }
         handoff.backgroundReleased = true;
         ReturnHomeScrim scrim = returnHomeScrim;
-        moduleLog(Log.INFO, TAG, "Releasing RETURN_TO_HOME background to Xiaomi Home"
-                + ", taskId=" + handoff.taskId);
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "Releasing RETURN_TO_HOME background to Xiaomi Home"
+                    + ", taskId=" + handoff.taskId);
+        }
         try {
             if (scrim != null) {
                 releaseReturnHomeScrim(scrim);
@@ -7385,7 +7432,8 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                     throwable);
         }
         Object result = chain.proceed();
-        if ("finishBackAnimation".equals(chain.getExecutable().getName())) {
+        if (moduleLogEnabled(Log.INFO)
+                && "finishBackAnimation".equals(chain.getExecutable().getName())) {
             try {
                 Object transitionHandler = readField(controller,
                         "mBackTransitionHandler");
@@ -7542,11 +7590,13 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                     } else {
                         miuiDrawerVisible = intent.getBooleanExtra(
                                 "drawer_visible", false);
-                        moduleLog(Log.INFO, TAG, "MiuiHome drawer state changed"
-                                + ", drawerVisible=" + miuiDrawerVisible
-                                + ", generation=" + drawerGeneration
-                                + ", uid=" + senderUid
-                                + ", package=" + senderPackage);
+                        if (moduleLogEnabled(Log.INFO)) {
+                            moduleLog(Log.INFO, TAG, "MiuiHome drawer state changed"
+                                    + ", drawerVisible=" + miuiDrawerVisible
+                                    + ", generation=" + drawerGeneration
+                                    + ", uid=" + senderUid
+                                    + ", package=" + senderPackage);
+                        }
                     }
                 }
                 if (intent.hasExtra(EXTRA_LAUNCHER_XIAOAI_VISIBLE)) {
@@ -7575,10 +7625,12 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                 if (intent.hasExtra(EXTRA_LAUNCHER_FOLDER_VISIBLE)) {
                     miuiFolderVisible = intent.getBooleanExtra(
                             EXTRA_LAUNCHER_FOLDER_VISIBLE, false);
-                    moduleLog(Log.INFO, TAG, "MiuiHome folder state changed"
-                            + ", visible=" + miuiFolderVisible
-                            + ", uid=" + senderUid
-                            + ", package=" + senderPackage);
+                    if (moduleLogEnabled(Log.INFO)) {
+                        moduleLog(Log.INFO, TAG, "MiuiHome folder state changed"
+                                + ", visible=" + miuiFolderVisible
+                                + ", uid=" + senderUid
+                                + ", package=" + senderPackage);
+                    }
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
                         && intent.hasExtra(EXTRA_LAUNCHER_HOME_SURFACE_VISIBLE)) {
@@ -7587,17 +7639,21 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                     // stale-true gate during Java hot reload before native activation.
                     miuiLauncherHomeSurfaceVisible = intent.getBooleanExtra(
                             EXTRA_LAUNCHER_HOME_SURFACE_VISIBLE, false);
-                    moduleLog(Log.INFO, TAG, "Native MiuiHome callback surface changed"
-                            + ", visible=" + miuiLauncherHomeSurfaceVisible
-                            + ", generation=" + systemUiInputArbiterGeneration
-                            + ", ownerEpoch=" + miuiLauncherDartStateOwnerEpoch);
+                    if (moduleLogEnabled(Log.INFO)) {
+                        moduleLog(Log.INFO, TAG, "Native MiuiHome callback surface changed"
+                                + ", visible=" + miuiLauncherHomeSurfaceVisible
+                                + ", generation=" + systemUiInputArbiterGeneration
+                                + ", ownerEpoch=" + miuiLauncherDartStateOwnerEpoch);
+                    }
                 }
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN
                         && intent.hasExtra(EXTRA_LAUNCHER_EDITING)) {
                     miuiLauncherEditing = intent.getBooleanExtra(EXTRA_LAUNCHER_EDITING, false);
-                    moduleLog(Log.INFO, TAG, "MiuiHome editing state changed"
-                            + ", editing=" + miuiLauncherEditing
-                            + ", uid=" + senderUid + ", package=" + senderPackage);
+                    if (moduleLogEnabled(Log.INFO)) {
+                        moduleLog(Log.INFO, TAG, "MiuiHome editing state changed"
+                                + ", editing=" + miuiLauncherEditing
+                                + ", uid=" + senderUid + ", package=" + senderPackage);
+                    }
                 }
                 if (intent.hasExtra(EXTRA_LAUNCHER_OPEN_BREAK_AVAILABLE)
                         && intent.hasExtra(EXTRA_LAUNCHER_OPEN_ACTIVE)) {
@@ -7621,12 +7677,14 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                         miuiLauncherOpenBreakGeneration = generation;
                         miuiLauncherOpenActive = active;
                         miuiLauncherOpenBreakAvailable = available;
-                        moduleLog(Log.INFO, TAG, "MiuiHome launcher OPEN break state changed"
-                                + ", active=" + active
-                                + ", available=" + available
-                                + ", generation=" + generation
-                                + ", uid=" + senderUid
-                                + ", package=" + senderPackage);
+                        if (moduleLogEnabled(Log.INFO)) {
+                            moduleLog(Log.INFO, TAG, "MiuiHome launcher OPEN break state changed"
+                                    + ", active=" + active
+                                    + ", available=" + available
+                                    + ", generation=" + generation
+                                    + ", uid=" + senderUid
+                                    + ", package=" + senderPackage);
+                        }
                         if (!active && previousActive
                                 && previousGeneration == generation) {
                             for (NativeBackInputMonitor monitor
@@ -8072,13 +8130,15 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                     () -> acceptedInputToken.compareAndSet(token, null),
                     INPUT_ACCEPTED_TOKEN_TIMEOUT_MS);
         }
-        moduleLog(Log.INFO, TAG, "Received MiuiHome accepted input token"
-                + ", eventId=" + token.eventId
-                + ", downTime=" + token.downTime
-                + ", displayId=" + token.displayId
-                + ", edge=" + token.edge
-                + ", matchedPendingDown=" + consumed
-                + ", generation=" + generation);
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "Received MiuiHome accepted input token"
+                    + ", eventId=" + token.eventId
+                    + ", downTime=" + token.downTime
+                    + ", displayId=" + token.displayId
+                    + ", edge=" + token.edge
+                    + ", matchedPendingDown=" + consumed
+                    + ", generation=" + generation);
+        }
     }
 
     protected boolean isTrustedMiuiHomeBroadcastSender(Context context, int uid,
@@ -8156,39 +8216,47 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
                 // permanently believing that launcher Home is visible.
                 miuiOverviewDismissPendingUntilUptime = 0L;
                 miuiOverviewVisible = true;
-                moduleLog(Log.INFO, TAG, "Confirmed new Miui Recents entry during dismiss pending"
-                        + ", state=" + state
-                        + ", source=" + source
-                        + ", clearedPendingForMs=" + (pendingUntil - now)
-                        + ", overviewVisible=true");
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Confirmed new Miui Recents entry during dismiss pending"
+                            + ", state=" + state
+                            + ", source=" + source
+                            + ", clearedPendingForMs=" + (pendingUntil - now)
+                            + ", overviewVisible=true");
+                }
                 return;
             }
-            moduleLog(Log.INFO, TAG, "Ignored Miui Recents enter while dismiss is pending"
-                    + ", state=" + state
-                    + ", source=" + source
-                    + ", pendingForMs=" + (pendingUntil - now)
-                    + ", overviewVisible=" + miuiOverviewVisible);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Ignored Miui Recents enter while dismiss is pending"
+                        + ", state=" + state
+                        + ", source=" + source
+                        + ", pendingForMs=" + (pendingUntil - now)
+                        + ", overviewVisible=" + miuiOverviewVisible);
+            }
             return;
         }
         if (!overviewVisible && pendingUntil > now) {
             long guardUntil = now + MIUI_OVERVIEW_EXIT_GUARD_MS;
             miuiOverviewDismissPendingUntilUptime = guardUntil;
             miuiOverviewVisible = false;
-            moduleLog(Log.INFO, TAG, "Confirmed Miui Recents dismiss"
-                    + ", state=" + state
-                    + ", source=" + source
-                    + ", lateEnterGuardMs=" + MIUI_OVERVIEW_EXIT_GUARD_MS
-                    + ", overviewVisible=false");
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Confirmed Miui Recents dismiss"
+                        + ", state=" + state
+                        + ", source=" + source
+                        + ", lateEnterGuardMs=" + MIUI_OVERVIEW_EXIT_GUARD_MS
+                        + ", overviewVisible=false");
+            }
             return;
         }
         if (!overviewVisible || pendingUntil != 0L) {
             miuiOverviewDismissPendingUntilUptime = 0L;
         }
         miuiOverviewVisible = overviewVisible;
-        moduleLog(Log.INFO, TAG, "Miui launcher state changed"
-                + ", state=" + state
-                + ", source=" + source
-                + ", overviewVisible=" + overviewVisible);
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "Miui launcher state changed"
+                    + ", state=" + state
+                    + ", source=" + source
+                    + ", overviewVisible=" + overviewVisible);
+        }
     }
 
     protected synchronized void beginMiuiOverviewDismiss(String reason) {
@@ -8198,10 +8266,12 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
         new Handler(Looper.getMainLooper()).postDelayed(
                 () -> restoreMiuiOverviewAfterDismissTimeout(pendingUntil),
                 MIUI_OVERVIEW_DISMISS_TIMEOUT_MS);
-        moduleLog(Log.INFO, TAG, "Started Miui Recents dismiss pending"
-                + ", reason=" + reason
-                + ", timeoutMs=" + MIUI_OVERVIEW_DISMISS_TIMEOUT_MS
-                + ", overviewVisible=false");
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "Started Miui Recents dismiss pending"
+                    + ", reason=" + reason
+                    + ", timeoutMs=" + MIUI_OVERVIEW_DISMISS_TIMEOUT_MS
+                    + ", overviewVisible=false");
+        }
     }
 
     protected synchronized void restoreMiuiOverviewAfterDismissTimeout(long pendingUntil) {

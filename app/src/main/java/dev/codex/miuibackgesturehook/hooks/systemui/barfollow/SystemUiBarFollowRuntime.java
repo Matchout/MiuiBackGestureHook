@@ -645,8 +645,10 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
                 attempt.completedToApp();
                 completed = attempt;
                 pendingRecentsOpenFinish = null;
-                moduleLog(Log.INFO, TAG, "Native Recents OPEN completed to its original task"
-                        + ", task=" + attempt.session.taskId);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Native Recents OPEN completed to its original task"
+                            + ", task=" + attempt.session.taskId);
+                }
             }
         }
         if (completed != null) {
@@ -713,8 +715,10 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
         if (!changeMap.isEmpty() && (changeMap.size() != 1
                 || !changeMap.containsKey(container)
                 || !isExpectedRecentsHomeFinishChange(changeMap.get(container), transaction, homeToken))) return false;
-        moduleLog(Log.INFO, TAG, "Verified native OPEN finish restoring only its closing Home"
-                + ", task=" + session.taskId + ", transition=" + shortObject(session.transition));
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "Verified native OPEN finish restoring only its closing Home"
+                    + ", task=" + session.taskId + ", transition=" + shortObject(session.transition));
+        }
         return true;
     }
 
@@ -793,9 +797,12 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
         synchronized (recentsOpenLock) {
             if (attempt != null && attempt == recentsOpenAttempt
                     && attempt.session == recentsOpenGeneration && result instanceof IBinder
-                    && attempt.bindPendingFinish(handler, result))
-                moduleLog(Log.INFO, TAG, "Bound native Recents OPEN finish transaction"
-                        + ", task=" + attempt.session.taskId + ", token=" + shortObject(result));
+                    && attempt.bindPendingFinish(handler, result)) {
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Bound native Recents OPEN finish transaction"
+                            + ", task=" + attempt.session.taskId + ", token=" + shortObject(result));
+                }
+            }
         }
         return result;
     }
@@ -857,8 +864,10 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
                     invalidateRecentsOpen();
                     return;
                 }
-                moduleLog(Log.INFO, TAG, "Native Recents task-reuse OPEN active"
-                        + ", task=" + session.taskId + ", transition=" + shortObject(session.transition));
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Native Recents task-reuse OPEN active"
+                            + ", task=" + session.taskId + ", transition=" + shortObject(session.transition));
+                }
             } catch (Throwable failure) {
                 invalidateRecentsOpen();
                 moduleLog(Log.WARN, TAG, "Native Recents OPEN direction unavailable", failure);
@@ -900,10 +909,12 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
                 RecentsBarReuseSession.Target target = captured == null ? null
                         : new RecentsBarReuseSession.Target(captured.task, captured.taskId, captured);
                 boolean accepted = session.acceptTarget(update, target);
-                moduleLog(Log.INFO, TAG, "RecentsBarTarget: accepted=" + accepted
-                        + " task=" + (captured == null ? -1 : captured.taskId)
-                        + " merge=" + ((TransitionInfo) chain.getArg(1)).getDebugId()
-                        + (accepted ? "" : " " + describeBarReuseTasks(controller)));
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "RecentsBarTarget: accepted=" + accepted
+                            + " task=" + (captured == null ? -1 : captured.taskId)
+                            + " merge=" + ((TransitionInfo) chain.getArg(1)).getDebugId()
+                            + (accepted ? "" : " " + describeBarReuseTasks(controller)));
+                }
                 // The direction-to-app callback can precede onTasksAppeared.
                 // Complete that same native decision after its target is known.
                 if (accepted && session.awaitingAppShow()) deliverAcceptedAppBar(session, "targets");
@@ -929,8 +940,10 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
         if (!session.consumeTarget(controller, token, readField(controller, "mInfo"), session.callback,
                 target, proof.task, !Boolean.FALSE.equals(readField(controller, "mWillFinishToHome")), live)) return false;
         invokeAnyMethod(session.original, "onGestureStateUpdated", new Object[]{7});
-        moduleLog(Log.INFO, TAG, "RecentsBarTarget: App show task=" + target.taskId
-                + " merge=" + proof.mergeId + " source=" + source);
+        if (moduleLogEnabled(Log.INFO)) {
+            moduleLog(Log.INFO, TAG, "RecentsBarTarget: App show task=" + target.taskId
+                    + " merge=" + proof.mergeId + " source=" + source);
+        }
         return true;
     }
 
@@ -946,14 +959,18 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
                 Object task = singleBarReuseTask(controller);
                 boolean live = liveBarReuseController(owner, controller, token);
                 if (task == null || !live) {
-                    moduleLog(Log.INFO, TAG, "RecentsBarReuse: start ineligible task=" + (task != null)
-                            + " live=" + live + " token=" + token + " " + describeBarReuseTasks(controller));
+                    if (moduleLogEnabled(Log.INFO)) {
+                        moduleLog(Log.INFO, TAG, "RecentsBarReuse: start ineligible task=" + (task != null)
+                                + " live=" + live + " token=" + token + " " + describeBarReuseTasks(controller));
+                    }
                     return;
                 }
                 int taskId = ((android.app.ActivityManager.RunningTaskInfo) readField(task, "mTaskInfo")).taskId;
                 barReuseSession = new RecentsBarReuseSession(owner, controller, token, suppliedInfo,
                         null, null, null, task, taskId);
-                moduleLog(Log.INFO, TAG, "RecentsBarReuse: awaiting authenticated start task=" + taskId + " token=" + token);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "RecentsBarReuse: awaiting authenticated start task=" + taskId + " token=" + token);
+                }
             } catch (Throwable failure) {
                 moduleLog(Log.WARN, TAG, "RecentsBarReuse: start binding unavailable", failure);
             }
@@ -1016,18 +1033,22 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
                             invokeAnyMethod(session.original, "onGestureStateUpdated", new Object[]{7});
                             delivered = true;
                         } else if (!delivered && !toHome) {
-                            moduleLog(Log.INFO, TAG, "RecentsBarReuse: rejected live=" + live
-                                    + " taskPresent=" + (currentTask != null)
-                                    + " sameTask=" + (currentTask == session.task)
-                                    + " sameTransition=" + (token == session.transition)
-                                    + " sameInfo=" + (readField(controller, "mInfo") == session.info)
-                                    + ((!live || currentTask != session.task) ? " " + describeBarReuseTasks(controller) : ""));
+                            if (moduleLogEnabled(Log.INFO)) {
+                                moduleLog(Log.INFO, TAG, "RecentsBarReuse: rejected live=" + live
+                                        + " taskPresent=" + (currentTask != null)
+                                        + " sameTask=" + (currentTask == session.task)
+                                        + " sameTransition=" + (token == session.transition)
+                                        + " sameInfo=" + (readField(controller, "mInfo") == session.info)
+                                        + ((!live || currentTask != session.task) ? " " + describeBarReuseTasks(controller) : ""));
+                            }
                         }
                     }
                 }
-                moduleLog(Log.INFO, TAG, "RecentsBarReuse: direction toHome=" + toHome
-                        + " appOpenDelivered=" + delivered + " bound=" + (session != null)
-                        + " task=" + (session == null ? -1 : session.taskId));
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "RecentsBarReuse: direction toHome=" + toHome
+                            + " appOpenDelivered=" + delivered + " bound=" + (session != null)
+                            + " task=" + (session == null ? -1 : session.taskId));
+                }
             } catch (Throwable failure) {
                 if (session != null) session.close();
                 moduleLog(Log.WARN, TAG, "RecentsBarReuse: preserving native direction without handoff", failure);
@@ -1526,6 +1547,7 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
     // Inspect without class initialization or constructing another system window.
     // A16's content graph must exist before an A17 window can be safely attached.
     private void inspectNativeBarContentContracts(ClassLoader loader) {
+        if (!moduleLogEnabled(Log.INFO)) return;
         String[] names = {
                 "com.miui.systemui.statusbar.StatusBarToken",
                 "com.miui.systemui.statusbar.data.repository.StatusBarTokenRepository",
@@ -1924,9 +1946,11 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
                 if (accepted) recentsBars.gestureState(
                         (RecentsBarFollowController.Request) ticket.visualRequest, state);
             }
-            moduleLog(Log.INFO, TAG, "RecentsBarTrace: session state=" + state
-                    + " accepted=" + accepted + " authenticated=" + authenticated
-                    + " event=" + event);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "RecentsBarTrace: session state=" + state
+                        + " accepted=" + accepted + " authenticated=" + authenticated
+                        + " event=" + event);
+            }
         } catch (Throwable failure) {
             moduleLog(Log.WARN, TAG, "Unable to observe bar gesture state", failure);
         }

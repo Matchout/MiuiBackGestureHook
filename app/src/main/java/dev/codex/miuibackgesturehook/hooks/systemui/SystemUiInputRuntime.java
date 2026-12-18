@@ -1171,19 +1171,21 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 return false;
             }
             pendingDownEvent = MotionEvent.obtain(event);
-            moduleLog(Log.INFO, TAG, "Native SystemUI back candidate awaiting MiuiHome acceptance"
-                    + ", eventId=" + downEventId
-                    + ", downTime=" + downTime
-                    + ", launcherOpenBreak=" + launcherOpenBreakCandidate
-                    + ", launcherOpenBreakGeneration="
-                    + launcherOpenBreakGenerationCandidate
-                    + ", launcherShade=" + launcherShadeCandidate
-                    + ", launcherXiaoAi=" + launcherXiaoAiCandidate
-                    + ", launcherDrawerOrFolder=" + launcherDrawerCandidate
-                    + ", launcherEditing=" + launcherEditingCandidate
-                    + ", inputModel=miuihome-accepted-token"
-                    + ", displayId=" + displayId
-                    + ", edge=" + activeEdge + ", x=" + downX + ", y=" + downY);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Native SystemUI back candidate awaiting MiuiHome acceptance"
+                        + ", eventId=" + downEventId
+                        + ", downTime=" + downTime
+                        + ", launcherOpenBreak=" + launcherOpenBreakCandidate
+                        + ", launcherOpenBreakGeneration="
+                        + launcherOpenBreakGenerationCandidate
+                        + ", launcherShade=" + launcherShadeCandidate
+                        + ", launcherXiaoAi=" + launcherXiaoAiCandidate
+                        + ", launcherDrawerOrFolder=" + launcherDrawerCandidate
+                        + ", launcherEditing=" + launcherEditingCandidate
+                        + ", inputModel=miuihome-accepted-token"
+                        + ", displayId=" + displayId
+                        + ", edge=" + activeEdge + ", x=" + downX + ", y=" + downY);
+            }
             MiuiHomeAcceptedInputToken token = acceptedInputToken.get();
             if (token != null && matchesMiuiHomeInput(token)
                     && acceptedInputToken.compareAndSet(token, null)) {
@@ -1270,9 +1272,11 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                         launcherXiaoAiCandidate,
                         launcherDrawerCandidate,
                         launcherEditingCandidate)) {
-                    moduleLog(Log.INFO, TAG, "MiuiHome accepted DOWN but SystemUI path declined"
-                            + ", eventId=" + token.eventId
-                            + ", edge=" + token.edge);
+                    if (moduleLogEnabled(Log.INFO)) {
+                        moduleLog(Log.INFO, TAG, "MiuiHome accepted DOWN but SystemUI path declined"
+                                + ", eventId=" + token.eventId
+                                + ", edge=" + token.edge);
+                    }
                     resetCandidate();
                     return true;
                 }
@@ -1281,12 +1285,14 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                             "driver owner changed before accepted-DOWN bind");
                     return true;
                 }
-                moduleLog(Log.INFO, TAG, "Matched MiuiHome accepted input token"
-                        + ", eventId=" + token.eventId
-                        + ", downTime=" + token.downTime
-                        + ", displayId=" + token.displayId
-                        + ", edge=" + token.edge
-                        + ", generation=" + token.generation);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Matched MiuiHome accepted input token"
+                            + ", eventId=" + token.eventId
+                            + ", downTime=" + token.downTime
+                            + ", displayId=" + token.displayId
+                            + ", edge=" + token.edge
+                            + ", generation=" + token.generation);
+                }
             } catch (Throwable throwable) {
                 moduleLog(Log.ERROR, TAG, "Failed to start accepted MiuiHome input", throwable);
                 resetCandidate();
@@ -1339,8 +1345,10 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             try {
                 inputMonitor.pilferPointers();
                 pilfered = true;
-                moduleLog(Log.INFO, TAG, "Native SystemUI back pilfered pointers"
-                        + ", distance=" + distance + ", edge=" + activeEdge);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Native SystemUI back pilfered pointers"
+                            + ", distance=" + distance + ", edge=" + activeEdge);
+                }
             } catch (Throwable throwable) {
                 moduleLog(Log.WARN, TAG, "Failed to pilfer native back pointers", throwable);
             }
@@ -1358,11 +1366,13 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             } catch (Throwable throwable) {
                 moduleLog(Log.WARN, TAG, "Failed to cancel native back candidate", throwable);
             }
-            moduleLog(Log.INFO, TAG, "Cancelled native SystemUI back candidate before pilfer"
-                    + ", reason=" + reason
-                    + ", edge=" + activeEdge
-                    + ", x=" + event.getRawX()
-                    + ", y=" + event.getRawY());
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Cancelled native SystemUI back candidate before pilfer"
+                        + ", reason=" + reason
+                        + ", edge=" + activeEdge
+                        + ", x=" + event.getRawX()
+                        + ", y=" + event.getRawY());
+            }
             resetCandidate();
         }
 
@@ -1422,13 +1432,15 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                         "Failed to cancel Shell back after native transient-bars claim",
                         throwable);
             }
-            moduleLog(Log.INFO, TAG, "Yielded immersive side gesture to native transient bars"
-                    + ", phase=" + phase
-                    + ", inputPilfered=" + handled
-                    + ", downTime=" + downTime
-                    + ", edge=" + activeEdge
-                    + ", x=" + event.getRawX()
-                    + ", y=" + event.getRawY());
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Yielded immersive side gesture to native transient bars"
+                        + ", phase=" + phase
+                        + ", inputPilfered=" + handled
+                        + ", downTime=" + downTime
+                        + ", edge=" + activeEdge
+                        + ", x=" + event.getRawX()
+                        + ", y=" + event.getRawY());
+            }
             resetCandidate();
             return handled;
         }
@@ -1563,10 +1575,12 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 return false;
             }
             if (!isWithinConfiguredGestureTriggerArea(event)) {
-                moduleLog(Log.INFO, TAG, "Ignored native back outside configured trigger area"
-                        + ", x=" + event.getRawX()
-                        + ", y=" + event.getRawY()
-                        + ", edge=" + edge);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Ignored native back outside configured trigger area"
+                            + ", x=" + event.getRawX()
+                            + ", y=" + event.getRawY()
+                            + ", edge=" + edge);
+                }
                 return false;
             }
             if (!isNativeBackInputActive()) {
@@ -1636,30 +1650,34 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     && !launcherHomeSurface
                     && !launcherDrawer && !launcherFolder
                     && !launcherEditing && !recentsOpen) {
-                moduleLog(Log.INFO, TAG, "Ignored native back on launcher Home"
-                        + ", topActivity=" + topActivity.flattenToShortString()
-                        + ", overviewVisible=false"
-                        + ", launcherShade=false"
-                        + ", launcherXiaoAi=false"
-                        + ", launcherHomeSurface=false"
-                        + ", launcherDrawer=false"
-                        + ", launcherFolder=false"
-                        + ", launcherEditing=false"
-                        + ", launcherOpenActive="
-                        + miuiLauncherOpenActive
-                        + ", launcherOpenBreakAvailable="
-                        + miuiLauncherOpenBreakAvailable
-                        + ", commandsInFlight="
-                        + launcherOpenBreakCommandsInFlight.get()
-                        + ", generation=" + miuiLauncherOpenBreakGeneration
-                        + ", displayId=" + displayId);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Ignored native back on launcher Home"
+                            + ", topActivity=" + topActivity.flattenToShortString()
+                            + ", overviewVisible=false"
+                            + ", launcherShade=false"
+                            + ", launcherXiaoAi=false"
+                            + ", launcherHomeSurface=false"
+                            + ", launcherDrawer=false"
+                            + ", launcherFolder=false"
+                            + ", launcherEditing=false"
+                            + ", launcherOpenActive="
+                            + miuiLauncherOpenActive
+                            + ", launcherOpenBreakAvailable="
+                            + miuiLauncherOpenBreakAvailable
+                            + ", commandsInFlight="
+                            + launcherOpenBreakCommandsInFlight.get()
+                            + ", generation=" + miuiLauncherOpenBreakGeneration
+                            + ", displayId=" + displayId);
+                }
                 return false;
             }
             if (launcherPackage && !launcherHome) {
-                moduleLog(Log.INFO, TAG, "Accepted non-Home MiuiHome activity as a normal back target"
-                        + ", topActivity=" + topActivity.flattenToShortString()
-                        + ", displayId=" + displayId
-                        + ", edge=" + edge);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Accepted non-Home MiuiHome activity as a normal back target"
+                            + ", topActivity=" + topActivity.flattenToShortString()
+                            + ", displayId=" + displayId
+                            + ", edge=" + edge);
+                }
             }
             if (launcherShade) {
                 moduleLog(Log.INFO, TAG,
@@ -1676,39 +1694,49 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                                 + ", edge=" + edge);
             }
             if (launcherDrawer) {
-                moduleLog(Log.INFO, TAG, "Accepted native back in MiuiHome app drawer"
-                        + ", drawerVisible=true"
-                        + ", requireShellCallback=true"
-                        + ", displayId=" + displayId
-                        + ", edge=" + edge);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Accepted native back in MiuiHome app drawer"
+                            + ", drawerVisible=true"
+                            + ", requireShellCallback=true"
+                            + ", displayId=" + displayId
+                            + ", edge=" + edge);
+                }
             }
             if (launcherFolder) {
-                moduleLog(Log.INFO, TAG, "Accepted native back in MiuiHome folder"
-                        + ", folderVisible=true"
-                        + ", requireShellCallback=true"
-                        + ", displayId=" + displayId
-                        + ", edge=" + edge);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Accepted native back in MiuiHome folder"
+                            + ", folderVisible=true"
+                            + ", requireShellCallback=true"
+                            + ", displayId=" + displayId
+                            + ", edge=" + edge);
+                }
             }
             if (launcherEditing) {
-                moduleLog(Log.INFO, TAG, "Accepted native back in MiuiHome editing surface"
-                        + ", requireShellCallback=true"
-                        + ", displayId=" + displayId
-                        + ", edge=" + edge);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Accepted native back in MiuiHome editing surface"
+                            + ", requireShellCallback=true"
+                            + ", displayId=" + displayId
+                            + ", edge=" + edge);
+                }
             }
             if (launcherHomeSurface) {
-                moduleLog(Log.INFO, TAG, "Accepted native MiuiHome callback surface"
-                        + ", requireShellCallback=true"
-                        + ", ownerEpoch=" + miuiLauncherDartStateOwnerEpoch
-                        + ", displayId=" + displayId + ", edge=" + edge);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Accepted native MiuiHome callback surface"
+                            + ", requireShellCallback=true"
+                            + ", ownerEpoch=" + miuiLauncherDartStateOwnerEpoch
+                            + ", displayId=" + displayId + ", edge=" + edge);
+                }
             }
             if (launcherOpenBreak) {
-                moduleLog(Log.INFO, TAG, "Accepted native back during launcher OPEN animation"
-                        + ", launcherOpenBreakAvailable="
-                        + miuiLauncherOpenBreakAvailable
-                        + ", launcherHome=" + launcherHome
-                        + ", generation=" + miuiLauncherOpenBreakGeneration
-                        + ", displayId=" + displayId
-                        + ", edge=" + edge);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Accepted native back during launcher OPEN animation"
+                            + ", launcherOpenBreakAvailable="
+                            + miuiLauncherOpenBreakAvailable
+                            + ", launcherHome=" + launcherHome
+                            + ", generation=" + miuiLauncherOpenBreakGeneration
+                            + ", displayId=" + displayId
+                            + ", edge=" + edge);
+                }
             }
             Long sysUiStateFlags = readSystemUiStateFlags();
             boolean navBarHidden = sysUiStateFlags != null
@@ -1727,18 +1755,22 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     authenticatedHeadlessLifecycle,
                     navBarHidden && isFullscreenDirectBackEnabled());
             if (!fullscreenPolicy.allowsBack) {
-                moduleLog(Log.INFO, TAG, "Ignored native back by AOSP bar-visibility policy"
-                        + ", sysUiStateFlags=" + sysUiStateFlags
-                        + ", edge=" + edge + ", x=" + event.getRawX()
-                        + ", y=" + event.getRawY());
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Ignored native back by AOSP bar-visibility policy"
+                            + ", sysUiStateFlags=" + sysUiStateFlags
+                            + ", edge=" + edge + ", x=" + event.getRawX()
+                            + ", y=" + event.getRawY());
+                }
                 return false;
             }
             waitingForTransientBarsAtDown = fullscreenPolicy.yieldToTransientBars;
             if (fullscreenPolicy.directBack) {
-                moduleLog(Log.INFO, TAG, "Accepted immersive back with direct-back preference"
-                        + ", sysUiStateFlags=" + sysUiStateFlags
-                        + ", edge=" + edge + ", x=" + event.getRawX()
-                        + ", y=" + event.getRawY());
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Accepted immersive back with direct-back preference"
+                            + ", sysUiStateFlags=" + sysUiStateFlags
+                            + ", edge=" + edge + ", x=" + event.getRawX()
+                            + ", y=" + event.getRawY());
+                }
             } else if (navBarHidden && authenticatedHeadlessLifecycle
                     && !allowGestureIgnoringBarVisibility) {
                 moduleLog(Log.INFO, TAG,
@@ -1747,28 +1779,36 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                                 + ", edge=" + edge + ", x=" + event.getRawX()
                                 + ", y=" + event.getRawY());
             } else if (navBarHidden) {
-                moduleLog(Log.INFO, TAG, "AOSP bar-visibility policy allows immersive back"
-                        + ", sysUiStateFlags=" + sysUiStateFlags
-                        + ", edge=" + edge + ", x=" + event.getRawX()
-                        + ", y=" + event.getRawY());
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "AOSP bar-visibility policy allows immersive back"
+                            + ", sysUiStateFlags=" + sysUiStateFlags
+                            + ", edge=" + edge + ", x=" + event.getRawX()
+                            + ", y=" + event.getRawY());
+                }
             }
             if (!isBackGestureAllowedBySystemUiState()) {
                 moduleLog(Log.INFO, TAG, "Ignored native back while SystemUI state disallows back");
                 return false;
             }
             if (isInBottomGestureRegion(event)) {
-                moduleLog(Log.INFO, TAG, "Ignored native back inside bottom gesture region"
-                        + ", x=" + event.getRawX() + ", y=" + event.getRawY());
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Ignored native back inside bottom gesture region"
+                            + ", x=" + event.getRawX() + ", y=" + event.getRawY());
+                }
                 return false;
             }
             if (isInMiuiSidebarRegion(event)) {
-                moduleLog(Log.INFO, TAG, "Ignored native back inside MIUI sidebar bounds"
-                        + ", x=" + event.getRawX() + ", y=" + event.getRawY());
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Ignored native back inside MIUI sidebar bounds"
+                            + ", x=" + event.getRawX() + ", y=" + event.getRawY());
+                }
                 return false;
             }
             if (isInExcludedRegion(event, edge)) {
-                moduleLog(Log.INFO, TAG, "Ignored native back inside exclusion region"
-                        + ", x=" + event.getRawX() + ", y=" + event.getRawY());
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Ignored native back inside exclusion region"
+                            + ", x=" + event.getRawX() + ", y=" + event.getRawY());
+                }
                 return false;
             }
             launcherOpenBreakCandidate = launcherOpenBreak;
@@ -2607,50 +2647,58 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             }
             if (launcherOpenBreakGesture) {
                 dispatchToEdgePlugin(event, activeEdge);
-                moduleLog(Log.INFO, TAG, "SystemUI-owned launcher OPEN break candidate"
-                        + ", useMiuiHomeNativeController=true"
-                        + ", shellGestureStarted=false"
-                        + ", generation=" + launcherOpenBreakGeneration
-                        + ", attempt=" + launcherOpenBreakAttemptId
-                        + ", edge=" + activeEdge + ", x=" + downX + ", y=" + downY);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "SystemUI-owned launcher OPEN break candidate"
+                            + ", useMiuiHomeNativeController=true"
+                            + ", shellGestureStarted=false"
+                            + ", generation=" + launcherOpenBreakGeneration
+                            + ", attempt=" + launcherOpenBreakAttemptId
+                            + ", edge=" + activeEdge + ", x=" + downX + ", y=" + downY);
+                }
                 return true;
             }
             if (launcherOverviewGesture || launcherShadeGesture
                     || launcherXiaoAiGesture
                     || launcherDrawerGesture || launcherEditingGesture) {
-                moduleLog(Log.INFO, TAG, (launcherShadeGesture
-                        ? "SystemUI-owned NotificationShade back gesture candidate"
-                        : launcherXiaoAiGesture
-                        ? "SystemUI-owned XiaoAi back gesture candidate"
-                        : launcherOverviewGesture
-                        ? "SystemUI-owned Recents back gesture candidate"
-                        : launcherDrawerGesture
-                        ? "SystemUI-owned MiuiHome callback surface back gesture candidate"
-                        : "SystemUI-owned MiuiHome editing back gesture candidate")
-                        + ", useShellCallback=true"
-                        + ", edge=" + activeEdge + ", x=" + downX + ", y=" + downY);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, (launcherShadeGesture
+                            ? "SystemUI-owned NotificationShade back gesture candidate"
+                            : launcherXiaoAiGesture
+                            ? "SystemUI-owned XiaoAi back gesture candidate"
+                            : launcherOverviewGesture
+                            ? "SystemUI-owned Recents back gesture candidate"
+                            : launcherDrawerGesture
+                            ? "SystemUI-owned MiuiHome callback surface back gesture candidate"
+                            : "SystemUI-owned MiuiHome editing back gesture candidate")
+                            + ", useShellCallback=true"
+                            + ", edge=" + activeEdge + ", x=" + downX + ", y=" + downY);
+                }
                 // Launcher Home, Recents, drawer/folder, and editing share one Activity.
                 // Resolve the callback on DOWN while the real stream is still unpilfered.
                 if (!startShellGesture()) {
                     if (recentsVisualOnlyGesture) {
                         dispatchToEdgePlugin(event, activeEdge);
-                        moduleLog(Log.INFO, TAG, "Started visual-only Recents edge gesture"
-                                + ", staleShellTargetRejected=true"
-                                + ", inputWillRemainUnpilfered=true");
+                        if (moduleLogEnabled(Log.INFO)) {
+                            moduleLog(Log.INFO, TAG, "Started visual-only Recents edge gesture"
+                                    + ", staleShellTargetRejected=true"
+                                    + ", inputWillRemainUnpilfered=true");
+                        }
                         return true;
                     }
                     gestureActive = false;
                     gestureSuppressed = false;
-                    moduleLog(Log.INFO, TAG, (launcherShadeGesture
-                            ? "Ignored NotificationShade gesture without a callback target"
-                            : launcherXiaoAiGesture
-                            ? "Ignored XiaoAi gesture without a callback target"
-                            : launcherDrawerGesture
-                            ? "Ignored MiuiHome callback surface gesture without a callback target"
-                            : launcherEditingGesture
-                            ? "Ignored MiuiHome editing gesture without a callback target"
-                            : "Ignored Recents edge gesture without a back navigation target")
-                            + ", edge=" + activeEdge + ", x=" + downX + ", y=" + downY);
+                    if (moduleLogEnabled(Log.INFO)) {
+                        moduleLog(Log.INFO, TAG, (launcherShadeGesture
+                                ? "Ignored NotificationShade gesture without a callback target"
+                                : launcherXiaoAiGesture
+                                ? "Ignored XiaoAi gesture without a callback target"
+                                : launcherDrawerGesture
+                                ? "Ignored MiuiHome callback surface gesture without a callback target"
+                                : launcherEditingGesture
+                                ? "Ignored MiuiHome editing gesture without a callback target"
+                                : "Ignored Recents edge gesture without a back navigation target")
+                                + ", edge=" + activeEdge + ", x=" + downX + ", y=" + downY);
+                    }
                     return false;
                 }
             } else {
@@ -2661,14 +2709,16 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 shellGestureStartDeferred = true;
             }
             dispatchToEdgePlugin(event, activeEdge);
-            moduleLog(Log.INFO, TAG, "SystemUI gesture driver candidate"
-                    + ", shellStartDeferred=" + shellGestureStartDeferred
-                    + ", inputModel=miuihome-accepted-token"
-                    + ", launcherShade=" + launcherShadeGesture
-                    + ", launcherXiaoAi=" + launcherXiaoAiGesture
-                    + ", launcherDrawerOrFolder=" + launcherDrawerGesture
-                    + ", launcherEditing=" + launcherEditingGesture
-                    + ", edge=" + activeEdge + ", x=" + downX + ", y=" + downY);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "SystemUI gesture driver candidate"
+                        + ", shellStartDeferred=" + shellGestureStartDeferred
+                        + ", inputModel=miuihome-accepted-token"
+                        + ", launcherShade=" + launcherShadeGesture
+                        + ", launcherXiaoAi=" + launcherXiaoAiGesture
+                        + ", launcherDrawerOrFolder=" + launcherDrawerGesture
+                        + ", launcherEditing=" + launcherEditingGesture
+                        + ", edge=" + activeEdge + ", x=" + downX + ", y=" + downY);
+            }
             return true;
         }
 
@@ -2698,13 +2748,15 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                             "BackNavigationInfo unavailable at intent threshold");
                     return false;
                 }
-                moduleLog(Log.INFO, TAG, "Started in-app back path at 8dp intent threshold"
-                        + ", shellGestureStarted=" + shellGestureStarted
-                        + ", legacyInterrupt=" + legacyInterruptGesture
-                        + ", aospNullNavigation=" + aospNullNavigationGesture
-                        + ", edge=" + activeEdge
-                        + ", x=" + event.getRawX()
-                        + ", y=" + event.getRawY());
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Started in-app back path at 8dp intent threshold"
+                            + ", shellGestureStarted=" + shellGestureStarted
+                            + ", legacyInterrupt=" + legacyInterruptGesture
+                            + ", aospNullNavigation=" + aospNullNavigationGesture
+                            + ", edge=" + activeEdge
+                            + ", x=" + event.getRawX()
+                            + ", y=" + event.getRawY());
+                }
             }
             boolean crossedNow = false;
             if (!thresholdCrossed && intentQualified) {
@@ -2876,6 +2928,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 return false;
             }
             thresholdCrossed = true;
+            if (!moduleLogEnabled(Log.INFO)) return true;
             if (legacyInterruptGesture) {
                 moduleLog(Log.INFO, TAG, "MIUI in-app interrupt threshold crossed, distance="
                         + distance);
@@ -2921,10 +2974,12 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 maybePlayAospIndicatorHandUpHaptic(
                         readNativePanelState(), allowTrigger && thresholdCrossed);
                 clearControllerTriggerAfterVisualOnlyGesture();
-                moduleLog(Log.INFO, TAG, "Finished visual-only Recents edge gesture"
-                        + ", releaseDistance=" + releaseDistance
-                        + ", nativeReleaseDelivered=" + allowTrigger
-                        + ", inputRemainedUnpilfered=true");
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Finished visual-only Recents edge gesture"
+                            + ", releaseDistance=" + releaseDistance
+                            + ", nativeReleaseDelivered=" + allowTrigger
+                            + ", inputRemainedUnpilfered=true");
+                }
                 clearLocalGestureState();
                 return false;
             }
@@ -3014,17 +3069,19 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 // DefaultTransitionImpl.mergeAnimation() reverses the running OPEN animators.
                 dispatchLegacyInterruptBack(releaseController);
             }
-            moduleLog(Log.INFO, TAG, "Finished MIUI in-app interrupt gesture"
-                    + ", releaseAllowed=" + releaseAllowed
-                    + ", nativePanelTrigger=" + nativePanelTrigger
-                    + ", exactReleaseOwner=" + exactReleaseOwner
-                    + ", panelStateBeforeRelease="
-                    + panelStateBeforeRelease
-                    + ", panelStateAfterRelease="
-                    + panelStateAfterRelease
-                    + ", trigger=" + trigger
-                    + ", releaseDistance=" + releaseDistance
-                    + ", edge=" + activeEdge);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Finished MIUI in-app interrupt gesture"
+                        + ", releaseAllowed=" + releaseAllowed
+                        + ", nativePanelTrigger=" + nativePanelTrigger
+                        + ", exactReleaseOwner=" + exactReleaseOwner
+                        + ", panelStateBeforeRelease="
+                        + panelStateBeforeRelease
+                        + ", panelStateAfterRelease="
+                        + panelStateAfterRelease
+                        + ", trigger=" + trigger
+                        + ", releaseDistance=" + releaseDistance
+                        + ", edge=" + activeEdge);
+            }
             clearLocalGestureState();
             return true;
         }
@@ -3092,19 +3149,21 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                             releaseController);
                 }
             }
-            moduleLog(Log.INFO, TAG, "Finished MiuiHome launcher OPEN break gesture"
-                    + ", trigger=" + trigger
-                    + ", generation=" + launcherOpenBreakGeneration
-                    + ", attempt=" + launcherOpenBreakAttemptId
-                    + ", releaseDistance=" + releaseDistance
-                    + ", releaseAllowed=" + releaseAllowed
-                    + ", nativePanelTrigger=" + nativePanelTrigger
-                    + ", exactReleaseOwner=" + exactReleaseOwner
-                    + ", panelStateBeforeRelease="
-                    + panelStateBeforeRelease
-                    + ", panelStateAfterRelease="
-                    + panelStateAfterRelease
-                    + ", edge=" + activeEdge);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Finished MiuiHome launcher OPEN break gesture"
+                        + ", trigger=" + trigger
+                        + ", generation=" + launcherOpenBreakGeneration
+                        + ", attempt=" + launcherOpenBreakAttemptId
+                        + ", releaseDistance=" + releaseDistance
+                        + ", releaseAllowed=" + releaseAllowed
+                        + ", nativePanelTrigger=" + nativePanelTrigger
+                        + ", exactReleaseOwner=" + exactReleaseOwner
+                        + ", panelStateBeforeRelease="
+                        + panelStateBeforeRelease
+                        + ", panelStateAfterRelease="
+                        + panelStateAfterRelease
+                        + ", edge=" + activeEdge);
+            }
             clearLocalGestureState();
             return true;
         }
@@ -3127,9 +3186,11 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             pendingLauncherOpenBreakGeneration = 0L;
             pendingLauncherOpenBreakAttemptId = 0L;
             if (resultCode == LAUNCHER_OPEN_BREAK_RESULT_ACCEPTED) {
-                moduleLog(Log.INFO, TAG, "MiuiHome accepted launcher OPEN break command"
-                        + ", generation=" + generation
-                        + ", attempt=" + attemptId);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "MiuiHome accepted launcher OPEN break command"
+                            + ", generation=" + generation
+                            + ", attempt=" + attemptId);
+                }
                 return;
             }
             moduleLog(Log.WARN, TAG, "Falling back to one ordinary BACK after launcher OPEN "
@@ -3404,9 +3465,11 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 if (launcherCallbackOnly) {
                     cleanupRejectedShellGesture(session);
                     if (launcherOverviewGesture) {
-                        moduleLog(Log.INFO, TAG, "Rejected null Recents BackNavigationInfo"
-                                + ", mode=visual-only"
-                                + ", retry=false");
+                        if (moduleLogEnabled(Log.INFO)) {
+                            moduleLog(Log.INFO, TAG, "Rejected null Recents BackNavigationInfo"
+                                    + ", mode=visual-only"
+                                    + ", retry=false");
+                        }
                     }
                     return false;
                 }
@@ -3415,8 +3478,10 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     cleanupRejectedShellGesture(session);
                     legacyInterruptGesture = true;
                     legacyRunningOpenInfo = runningOpen.transitionInfo;
-                    moduleLog(Log.INFO, TAG, "Using SystemUI-owned legacy BACK for possible "
-                            + "MIUI in-app transition interruption");
+                    if (moduleLogEnabled(Log.INFO)) {
+                        moduleLog(Log.INFO, TAG, "Using SystemUI-owned legacy BACK for possible "
+                                + "MIUI in-app transition interruption");
+                    }
                     return true;
                 }
                 boolean authenticatedNullStart = false;
@@ -3437,10 +3502,12 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     }
                 }
                 if (authenticatedNullStart) {
-                    moduleLog(Log.INFO, TAG, "Continuing authenticated in-app gesture with AOSP "
-                            + "null-navigation fallback"
-                            + ", input=" + shortObject(acceptedInputIdentity)
-                            + ", edge=" + activeEdge);
+                    if (moduleLogEnabled(Log.INFO)) {
+                        moduleLog(Log.INFO, TAG, "Continuing authenticated in-app gesture with AOSP "
+                                + "null-navigation fallback"
+                                + ", input=" + shortObject(acceptedInputIdentity)
+                                + ", edge=" + activeEdge);
+                    }
                     return true;
                 }
                 cleanupRejectedShellGesture(session);
@@ -3467,21 +3534,25 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     cleanupRejectedShellGesture(session);
                     return false;
                 }
-                moduleLog(Log.INFO, TAG, (launcherShadeGesture
-                        ? "Resolved NotificationShade Shell callback, type="
-                        : launcherXiaoAiGesture
-                        ? "Resolved XiaoAi Shell callback, type="
-                        : launcherOverviewGesture
-                        ? "Resolved Launcher Recents Shell callback, type="
-                        : launcherDrawerGesture
-                        ? "Resolved MiuiHome callback surface Shell callback, type="
-                        : "Resolved MiuiHome editing Shell callback, type=")
-                        + navigationType);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, (launcherShadeGesture
+                            ? "Resolved NotificationShade Shell callback, type="
+                            : launcherXiaoAiGesture
+                            ? "Resolved XiaoAi Shell callback, type="
+                            : launcherOverviewGesture
+                            ? "Resolved Launcher Recents Shell callback, type="
+                            : launcherDrawerGesture
+                            ? "Resolved MiuiHome callback surface Shell callback, type="
+                            : "Resolved MiuiHome editing Shell callback, type=")
+                            + navigationType);
+                }
             }
             shellGestureStarted = true;
-            moduleLog(Log.INFO, TAG, "SystemUI gesture driver onGestureStarted"
-                    + ", shellSessionId=" + session.id
-                    + ", edge=" + activeEdge + ", x=" + downX + ", y=" + downY);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "SystemUI gesture driver onGestureStarted"
+                        + ", shellSessionId=" + session.id
+                        + ", edge=" + activeEdge + ", x=" + downX + ", y=" + downY);
+            }
             return true;
         }
 
@@ -3602,9 +3673,11 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 }
             }
             if (active != null) {
-                moduleLog(Log.INFO, TAG, "Detected reversible running OPEN transition"
-                        + ", animatorCount=" + active.animationCount()
-                        + ", info=" + shortObject(active.transitionInfo));
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Detected reversible running OPEN transition"
+                            + ", animatorCount=" + active.animationCount()
+                            + ", info=" + shortObject(active.transitionInfo));
+                }
             }
             return active;
         }
@@ -3739,7 +3812,9 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 moduleLog(Log.WARN, TAG, "Failed to cancel local edge panel", throwable);
             }
             clearLocalGestureState();
-            moduleLog(Log.INFO, TAG, "Cancelled local SystemUI back gesture, reason=" + reason);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Cancelled local SystemUI back gesture, reason=" + reason);
+            }
         }
 
         protected Runnable captureShellAnimationCompletion(
@@ -4100,11 +4175,13 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                             + shortObject(tracker));
                 }
                 boolean actualTrigger = ((BackTouchTracker) tracker).getTriggerBack();
-                moduleLog(Log.INFO, TAG, "Resolved Shell release trigger"
-                        + ", releaseAllowed=" + releaseAllowed
-                        + ", nativeTriggerBeforeSafetyVeto="
-                        + nativeTriggerBeforeSafetyVeto
-                        + ", actualTrigger=" + actualTrigger);
+                if (moduleLogEnabled(Log.INFO)) {
+                    moduleLog(Log.INFO, TAG, "Resolved Shell release trigger"
+                            + ", releaseAllowed=" + releaseAllowed
+                            + ", nativeTriggerBeforeSafetyVeto="
+                            + nativeTriggerBeforeSafetyVeto
+                            + ", actualTrigger=" + actualTrigger);
+                }
                 if (dispatchFinalProgress && !aospNullFallback) {
                     dispatchExplicitProgressOnShell(session, tracker,
                             releaseDistance);
@@ -4512,16 +4589,18 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                                              boolean shadeCallback,
                                              boolean drawerCallback,
                                              boolean editingCallback) {
-            moduleLog(Log.INFO, TAG, "Completed Shell release transaction"
-                    + ", type=" + info.getType()
-                    + ", releaseAllowed=" + releaseAllowed
-                    + ", actualTrigger=" + actualTrigger
-                    + ", outcome=" + outcome
-                    + ", recentsShellCallback=" + recentsCallback
-                    + ", shadeShellCallback=" + shadeCallback
-                    + ", drawerOrFolderShellCallback=" + drawerCallback
-                    + ", editingShellCallback=" + editingCallback
-                    + ", edge=" + releaseEdge);
+            if (moduleLogEnabled(Log.INFO)) {
+                moduleLog(Log.INFO, TAG, "Completed Shell release transaction"
+                        + ", type=" + info.getType()
+                        + ", releaseAllowed=" + releaseAllowed
+                        + ", actualTrigger=" + actualTrigger
+                        + ", outcome=" + outcome
+                        + ", recentsShellCallback=" + recentsCallback
+                        + ", shadeShellCallback=" + shadeCallback
+                        + ", drawerOrFolderShellCallback=" + drawerCallback
+                        + ", editingShellCallback=" + editingCallback
+                        + ", edge=" + releaseEdge);
+            }
         }
 
         protected void setTrackerState(Object tracker, String stateName) throws Exception {
@@ -4824,9 +4903,11 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 View target = (View) panelView;
                 if (target.getAlpha() != alpha) {
                     target.setAlpha(alpha);
-                    moduleLog(Log.INFO, TAG, "Native BackPanel visuals "
-                            + (hide ? "hidden behind HyperOS-style indicator"
-                            : "restored"));
+                    if (moduleLogEnabled(Log.INFO)) {
+                        moduleLog(Log.INFO, TAG, "Native BackPanel visuals "
+                                + (hide ? "hidden behind HyperOS-style indicator"
+                                : "restored"));
+                    }
                 }
                 return true;
             } catch (Throwable throwable) {
@@ -5018,9 +5099,11 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 boolean enabled = !suppress;
                 if (target.isHapticFeedbackEnabled() != enabled) {
                     target.setHapticFeedbackEnabled(enabled);
-                    moduleLog(Log.INFO, TAG, "Native BackPanel haptics "
-                            + (suppress ? "suppressed by gesture haptic preference"
-                            : "restored"));
+                    if (moduleLogEnabled(Log.INFO)) {
+                        moduleLog(Log.INFO, TAG, "Native BackPanel haptics "
+                                + (suppress ? "suppressed by gesture haptic preference"
+                                : "restored"));
+                    }
                 }
             } catch (Throwable throwable) {
                 moduleLog(Log.WARN, TAG, "Failed to change native BackPanel haptics"
