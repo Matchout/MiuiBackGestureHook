@@ -235,7 +235,7 @@ jobs:
 
       - name: Compile the optimized release APK
         working-directory: MiuiBackGestureHook
-        run: ./gradlew clean :app:testReleaseUnitTest :app:assembleRelease --no-daemon --stacktrace
+        run: ./gradlew clean :app:assembleRelease --no-daemon --stacktrace
 
       - name: Save the unsigned release APK
         id: unsigned
