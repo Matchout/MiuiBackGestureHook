@@ -2388,8 +2388,15 @@ public abstract class SystemUiHookRuntime extends SystemUiBarFollowRuntime {
         try {
             Class<?> vibratorHelperClass = Class.forName(VIBRATOR_HELPER,
                     false, classLoader);
-            Method performHapticFeedback = vibratorHelperClass.getDeclaredMethod(
-                    "performHapticFeedback", View.class, int.class);
+            Method performHapticFeedback;
+            try {
+                performHapticFeedback = vibratorHelperClass.getDeclaredMethod(
+                        "performHapticFeedback", View.class, int.class);
+            } catch (NoSuchMethodException absent) {
+                moduleLog(Log.INFO, TAG,
+                        "Optional VibratorHelper method absent; using BackPanel View hooks");
+                return;
+            }
             performHapticFeedback.setAccessible(true);
             recordHookHandle(hook(performHapticFeedback)
                     .setId("systemui_back_panel_aosp_haptic")

@@ -108,6 +108,8 @@ public abstract class SystemServerHookRuntime extends MiuiHomeHookRuntime {
     private static final long SIDE_TRIGGER_PREFERENCE_RETRY_MS = 5000L;
     private final Object sideTriggerExclusionLifecycleLock = new Object();
     private final Object sideTriggerExclusionCallbackToken = new Object();
+    // Only suppress duplicate diagnostics. Always read the current display's live bar.
+    private final AtomicBoolean missingNavigationBarReported = new AtomicBoolean();
     private final AtomicBoolean sideTriggerExclusionRefreshPending = new AtomicBoolean();
     private volatile boolean sideTriggerExclusionRetired;
     private volatile Handler sideTriggerExclusionHandler;
@@ -1308,8 +1310,12 @@ public abstract class SystemServerHookRuntime extends MiuiHomeHookRuntime {
                 return chain.proceed();
             }
             if (navigationBar == null) {
-                moduleLog(Log.WARN, TAG,
-                        "Cannot restore AOSP side transient bars: NavigationBar is absent");
+                if (!missingNavigationBarReported.get()
+                        && missingNavigationBarReported.compareAndSet(false, true)) {
+                    moduleLog(Log.WARN, TAG,
+                            "Cannot restore AOSP side transient bars: NavigationBar is absent"
+                                    + " (reported once per runtime)");
+                }
                 return chain.proceed();
             }
             Object[] args = chain.getArgs().toArray();
