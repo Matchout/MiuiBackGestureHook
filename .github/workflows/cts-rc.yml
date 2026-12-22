@@ -1,7 +1,7 @@
-name: CTS diagnostics candidate
+name: CTS input performance RC2
 on:
   push:
-    branches: [candidate/cts-diagnostics-r1]
+    branches: [candidate/cts-input-rc2]
 permissions:
   contents: read
 env:
@@ -325,7 +325,7 @@ jobs:
           unset CTS_RELEASE_SIGNING
 
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          apk="$GITHUB_WORKSPACE/dist/MiuiBackGestureHook-CTS-RC1.apk"
+          apk="$GITHUB_WORKSPACE/dist/MiuiBackGestureHook-CTS-RC2.apk"
           "$tools/zipalign" -f -P 16 4 "$unsigned" "$signing_dir/aligned.apk"
           "$tools/apksigner" sign --ks "$signing_dir/release.p12" --ks-type PKCS12 --ks-key-alias cts-release \
             --ks-pass "file:$signing_dir/password" \
@@ -353,7 +353,7 @@ jobs:
       - name: Upload the signed release APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: dist/MiuiBackGestureHook-CTS-RC1.apk
+          path: dist/MiuiBackGestureHook-CTS-RC2.apk
           archive: false
           if-no-files-found: error
 

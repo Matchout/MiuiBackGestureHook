@@ -62,6 +62,37 @@ import dev.codex.miuibackgesturehook.hooks.systemui.indicator.MiuiStyleBackArrow
 
 @SuppressLint({"PrivateApi", "DiscouragedApi"})
 public abstract class SystemUiInputRuntime extends HookRuntimeCore {
+    private static final Object[] NO_INPUT_ARGUMENTS = new Object[0];
+
+    // Input-owner local. Keep only method metadata, never a plugin or MotionEvent.
+    private static final class PanelDispatch {
+        private static final Class<?>[] SIDE_SIGNATURE = {boolean.class};
+        private static final Class<?>[] MOTION_SIGNATURE = {MotionEvent.class};
+        private final Class<?> owner;
+        private Method side;
+        private Method motion;
+
+        PanelDispatch(Class<?> owner) {
+            this.owner = owner;
+        }
+
+        private Method resolve(String name, Class<?>[] signature) throws NoSuchMethodException {
+            Method method = owner.getMethod(name, signature);
+            method.setAccessible(true);
+            return method;
+        }
+
+        void setSide(Object plugin, boolean left) throws Exception {
+            if (side == null) side = resolve("setIsLeftPanel", SIDE_SIGNATURE);
+            side.invoke(plugin, Boolean.valueOf(left));
+        }
+
+        void sendMotion(Object plugin, MotionEvent event) throws Exception {
+            if (motion == null) motion = resolve("onMotionEvent", MOTION_SIGNATURE);
+            motion.invoke(plugin, event);
+        }
+    }
+
     protected volatile RecentsOpenSession.Attempt recentsOpenAttempt;
 
     protected abstract boolean isRecentsOpenAttemptCurrentOnOwner(
@@ -1838,8 +1869,8 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             try {
                 Object sysUiState = readField(edgeBackGestureHandler, "mSysUiState");
                 Object stateDisplayId = invokeAnyMethod(
-                        sysUiState, "getDisplayId", new Object[0]);
-                Object flagsObject = invokeAnyMethod(sysUiState, "getFlags", new Object[0]);
+                        sysUiState, "getDisplayId", NO_INPUT_ARGUMENTS);
+                Object flagsObject = invokeAnyMethod(sysUiState, "getFlags", NO_INPUT_ARGUMENTS);
                 if (!(stateDisplayId instanceof Number)
                         || ((Number) stateDisplayId).intValue() != displayId
                         || !(flagsObject instanceof Number)) {
@@ -1903,9 +1934,9 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             try {
                 Object sysUiState = readField(edgeBackGestureHandler, "mSysUiState");
                 Object stateDisplayId = invokeAnyMethod(
-                        sysUiState, "getDisplayId", new Object[0]);
+                        sysUiState, "getDisplayId", NO_INPUT_ARGUMENTS);
                 Object flagsObject = invokeAnyMethod(
-                        sysUiState, "getFlags", new Object[0]);
+                        sysUiState, "getFlags", NO_INPUT_ARGUMENTS);
                 if (!(stateDisplayId instanceof Number)
                         || ((Number) stateDisplayId).intValue() != displayId
                         || !(flagsObject instanceof Number)) {
@@ -2209,6 +2240,8 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
     }
 
     protected final class SystemUiBackGestureDriver {
+        private PanelDispatch panelDispatch;
+
         protected final class ShellOwner {
             final Object controller;
             final Executor executor;
@@ -3314,7 +3347,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                                     Float.valueOf(startY),
                                     Integer.valueOf(startEdge)});
                     Object tracker = invokeAnyMethod(owner.controller,
-                            "getActiveTracker", new Object[0]);
+                            "getActiveTracker", NO_INPUT_ARGUMENTS);
                     if (tracker != null) {
                         applyProgressThresholds(tracker, linearDistance,
                                 maxDistance, nonLinearFactor);
@@ -3326,7 +3359,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                         }
                         ((BackTouchTracker) tracker).update(progressX, progressY);
                         invokeAnyMethod(owner.controller,
-                                "onThresholdCrossed", new Object[0]);
+                                "onThresholdCrossed", NO_INPUT_ARGUMENTS);
                     }
                     Object navigation = readField(owner.controller,
                             "mBackNavigationInfo");
@@ -3342,7 +3375,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     boolean receivedNull = false;
                     try {
                         tracker = invokeAnyMethod(owner.controller,
-                                "getActiveTracker", new Object[0]);
+                                "getActiveTracker", NO_INPUT_ARGUMENTS);
                         navigation = readField(owner.controller,
                                 "mBackNavigationInfo");
                         receivedNull = Boolean.TRUE.equals(readField(
@@ -4133,7 +4166,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     releaseAllowed = false;
                 }
                 tracker = invokeAnyMethod(releaseController,
-                        "getActiveTracker", new Object[0]);
+                        "getActiveTracker", NO_INPUT_ARGUMENTS);
                 if (tracker == null || tracker != session.tracker) {
                     failShellReleaseWithoutTracker(session,
                             "activeTrackerIdentityMismatch");
@@ -4164,7 +4197,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                             new Object[]{Boolean.FALSE});
                 }
                 tracker = invokeAnyMethod(releaseController,
-                        "getActiveTracker", new Object[0]);
+                        "getActiveTracker", NO_INPUT_ARGUMENTS);
                 if (tracker == null || tracker != session.tracker) {
                     failShellReleaseWithoutTracker(session,
                             "postTriggerTrackerIdentityMismatch");
@@ -4508,7 +4541,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             Object releaseController = session.controller;
             try {
                 Object activeTracker = invokeAnyMethod(releaseController,
-                        "getActiveTracker", new Object[0]);
+                        "getActiveTracker", NO_INPUT_ARGUMENTS);
                 Object infoObject = readField(releaseController,
                         "mBackNavigationInfo");
                 if (tracker == null || tracker != session.tracker
@@ -4631,7 +4664,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                             return;
                         }
                         tracker = invokeAnyMethod(session.controller,
-                                "getActiveTracker", new Object[0]);
+                                "getActiveTracker", NO_INPUT_ARGUMENTS);
                         Object navigation = readField(session.controller,
                                 "mBackNavigationInfo");
                         boolean receivedNull = Boolean.TRUE.equals(readField(
@@ -4658,7 +4691,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                         ((BackTouchTracker) tracker).update(rawX, rawY);
                         if (crossedNow) {
                             invokeAnyMethod(session.controller,
-                                    "onThresholdCrossed", new Object[0]);
+                                    "onThresholdCrossed", NO_INPUT_ARGUMENTS);
                         }
                         if (dispatchProgress) {
                             dispatchExplicitProgressOnShell(
@@ -4780,13 +4813,15 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                         miuiStyleOverlay.setHapticsForGesture(miuiStyleHapticsActive);
                     }
                 }
-                invokeMethod(plugin, "setIsLeftPanel",
-                        new Class<?>[]{boolean.class},
-                        new Object[]{Boolean.valueOf(edge == EDGE_LEFT)});
+                PanelDispatch dispatch = panelDispatch;
+                if (dispatch == null || dispatch.owner != plugin.getClass()) {
+                    dispatch = new PanelDispatch(plugin.getClass());
+                    panelDispatch = dispatch;
+                }
+                dispatch.setSide(plugin, edge == EDGE_LEFT);
                 screenEvent = MotionEvent.obtain(event);
                 screenEvent.setLocation(event.getRawX(), event.getRawY());
-                invokeMethod(plugin, "onMotionEvent",
-                        new Class<?>[]{MotionEvent.class}, new Object[]{screenEvent});
+                dispatch.sendMotion(plugin, screenEvent);
                 if (miuiStyleGestureActive) {
                     driveMiuiStyleIndicator(event, edge);
                 }
