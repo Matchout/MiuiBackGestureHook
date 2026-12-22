@@ -1,0 +1,359 @@
+name: Verify CTS upstream integration
+on:
+  push:
+    branches: [ci/verify-cts-b6fece83]
+permissions:
+  contents: read
+env:
+  BUILD_TOOLS_VERSION: '36.0.0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      apk_id: ${{ steps.unsigned.outputs.artifact-id }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      CANDIDATE: b6fece839d7e0c5845213da3c426df8093d092ba
+    steps:
+      - name: Check out the fork
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: b6fece839d7e0c5845213da3c426df8093d092ba
+          path: MiuiBackGestureHook
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select the exact source commit
+        working-directory: MiuiBackGestureHook
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$CANDIDATE" ]]; then
+            echo "::error::The build checkout does not match the prepared commit."
+            exit 1
+          fi
+
+      - name: Validate the candidate Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Read the upstream Android toolchain settings
+        id: toolchain
+        working-directory: MiuiBackGestureHook
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          app = Path("app/build.gradle.kts").read_text()
+          hidden = Path("hidden-api/build.gradle.kts").read_text()
+          daemon = Path("gradle/gradle-daemon-jvm.properties").read_text()
+
+          def read(pattern, source, *, optional=False):
+              matches = re.findall(pattern, source, re.MULTILINE)
+              if optional and not matches:
+                  return 0
+              if len(matches) != 1:
+                  raise SystemExit(f"Review the toolchain parsing for {pattern}")
+              return matches[0]
+
+          def platform(source):
+              major = int(read(r"^\s*compileSdk\s*=\s*(\d+)\s*$", source))
+              minor = int(read(r"^\s*compileSdkMinor\s*=\s*(\d+)\s*$", source, optional=True))
+              level = f"{major}.{minor}" if major >= 37 or minor else str(major)
+              return f"platforms;android-{level}"
+
+          cmake_blocks = re.findall(r"^[ \t]*cmake[ \t]*\{([^{}]*)\}", app, re.MULTILINE)
+          versions = {
+              "NDK_VERSION": read(r'^\s*ndkVersion\s*=\s*"([a-zA-Z0-9.-]+)"\s*$', app),
+              "CMAKE_VERSION": read(r'^\s*version\s*=\s*"([\d.]+)"\s*$', "\n".join(cmake_blocks)),
+              "APP_MIN_SDK": read(r"^\s*minSdk\s*=\s*(\d+)\s*$", app),
+          }
+          with Path(os.environ["GITHUB_ENV"]).open("a") as out:
+              for key, value in versions.items():
+                  print(f"{key}={value}", file=out)
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a") as out:
+              fields = {
+                  "jdk": read(r"^toolchainVersion=(\d+)\s*$", daemon),
+                  "app_platform": platform(app),
+                  "hidden_platform": platform(hidden),
+              }
+              for key, value in fields.items():
+                  print(f"{key}={value}", file=out)
+          PY
+
+      - name: Check out LSPlt 2.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: LSPosed/LSPlt
+          ref: 1ff11177b0d4ef04e5e9e9a231c8ea64edee4023
+          path: LSPlt
+          persist-credentials: false
+
+      - name: Set up the project's JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '${{ steps.toolchain.outputs.jdk }}'
+
+      - name: Install the Android build tools
+        env:
+          APP_PLATFORM: ${{ steps.toolchain.outputs.app_platform }}
+          HIDDEN_API_PLATFORM: ${{ steps.toolchain.outputs.hidden_platform }}
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses >/dev/null
+          "$sdkmanager" --install \
+            "$APP_PLATFORM" "$HIDDEN_API_PLATFORM" \
+            "build-tools;$BUILD_TOOLS_VERSION" "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION"
+
+      - name: Build 16 KB compatible LSPlt
+        working-directory: LSPlt
+        run: |
+          source_dir="$PWD/lsplt/src/main/jni"
+          build_dir="$PWD/build-android-arm64-v8a-16kb"
+          tools="$ANDROID_HOME/cmake/$CMAKE_VERSION/bin"
+          ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
+
+          # Keep both AARs pinned even when Maven Central rate-limits a runner.
+          download_aar() {
+            local artifact_path="$1" expected_sha256="$2" destination="$3"
+            local partial="$destination.part" repository
+            for repository in \
+              https://repo.maven.apache.org/maven2 \
+              https://maven-central.storage-download.googleapis.com/maven2; do
+              printf 'Downloading %s from %s\n' "${artifact_path##*/}" "$repository"
+              if curl --fail --silent --show-error --location \
+                --proto '=https' --proto-redir '=https' \
+                --connect-timeout 10 --max-time 60 --retry 1 --retry-max-time 30 \
+                --output "$partial" "$repository/$artifact_path" &&
+                printf '%s  %s\n' "$expected_sha256" "$partial" | sha256sum --check; then
+                mv -f -- "$partial" "$destination"
+                return 0
+              fi
+              rm -f -- "$partial"
+            done
+            printf '::error::Could not download and verify %s from the configured repositories.\n' "${artifact_path##*/}"
+            return 1
+          }
+
+          # LSPlt 2.1 originally used a compile-time 4 KB page size.
+          python3 - "$source_dir" <<'PY'
+          import sys
+          from pathlib import Path
+
+          source_dir = Path(sys.argv[1])
+          header = source_dir / "include/lsplt.hpp"
+          header.write_text(header.read_text().replace("#include <string_view>", "#include <string_view>\n#include <vector>", 1))
+
+          source = source_dir / "lsplt.cc"
+          code = source.read_text()
+          code = code.replace("#include <sys/sysmacros.h>", "#include <sys/sysmacros.h>\n#include <unistd.h>", 1)
+          code = code.replace("#include <list>", "#include <cstring>\n#include <list>\n#include <memory>", 1)
+          code = code.replace(
+              'inline auto PageStart(uintptr_t addr) { return reinterpret_cast<char *>(((addr)&PAGE_MASK)); }',
+              'const uintptr_t kPageSize = getpagesize();\n\n'
+              'inline auto PageStart(uintptr_t addr) { return reinterpret_cast<char *>(addr / kPageSize * kPageSize); }',
+              1,
+          )
+          code = code.replace(" + PAGE_SIZE);", " + kPageSize);", 1)
+          code = code.replace("        using PAGE = std::array<char, PAGE_SIZE>;\n", "", 1)
+          code = code.replace(
+              "dest < end; src += PAGE_SIZE, dest += PAGE_SIZE) {\n"
+              "                static_assert(sizeof(PAGE) == PAGE_SIZE);\n"
+              "                *reinterpret_cast<PAGE *>(dest) = *reinterpret_cast<PAGE *>(src);",
+              "dest < end; src += kPageSize, dest += kPageSize) {\n"
+              "                memcpy(reinterpret_cast<void *>(dest), reinterpret_cast<void *>(src), kPageSize);",
+              1,
+          )
+          if "PAGE_SIZE" in code or "PAGE_MASK" in code or "getpagesize()" not in code:
+              raise RuntimeError("LSPlt page-size edits did not match the pinned source")
+          source.write_text(code)
+          PY
+
+          # LSPlt 2.1's standalone target uses Rikka's private libc++.
+          cxx_archive="$RUNNER_TEMP/cxx-1.2.0.aar"
+          cxx_dir="$RUNNER_TEMP/lsplt-standalone-cxx"
+          download_aar dev/rikka/ndk/thirdparty/cxx/1.2.0/cxx-1.2.0.aar \
+            e5e4fdab7530f1ae5601c1458265e525f05bd43f885b691ee200d800fdd731f6 "$cxx_archive"
+          mkdir -p "$cxx_dir"
+          unzip -q "$cxx_archive" 'prefab/modules/cxx/include/*' \
+            'prefab/modules/cxx/libs/android.arm64-v8a/libcxx.a' -d "$cxx_dir"
+          cat > "$cxx_dir/cxxConfig.cmake" <<'CMAKE'
+          add_library(cxx::cxx STATIC IMPORTED)
+          set_target_properties(cxx::cxx PROPERTIES
+            IMPORTED_LOCATION "${CMAKE_CURRENT_LIST_DIR}/prefab/modules/cxx/libs/android.arm64-v8a/libcxx.a"
+            INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/prefab/modules/cxx/include")
+          CMAKE
+
+          "$tools/cmake" -S "$source_dir" -B "$build_dir" -G Ninja \
+            -DCMAKE_MAKE_PROGRAM="$tools/ninja" \
+            -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+            -DDEBUG_SYMBOLS_PATH="$build_dir/symbols" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM="android-$APP_MIN_SDK" -DANDROID_STL=none \
+            -DLSPLT_STANDALONE=ON -Dcxx_DIR="$cxx_dir" \
+            -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+            -DCMAKE_CXX_FLAGS="-fvisibility=hidden -fvisibility-inlines-hidden -fno-exceptions -fno-rtti" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,--exclude-libs,ALL"
+          "$tools/cmake" --build "$build_dir" --target lsplt
+
+          # Use the published AAR's Prefab layout and insert the rebuilt arm64 library.
+          template="$RUNNER_TEMP/lsplt-standalone-2.1.aar"
+          download_aar org/lsposed/lsplt/lsplt-standalone/2.1/lsplt-standalone-2.1.aar \
+            f831b3248aef571494ab4910d9a11be36f6d70bb0596c02dc0616c254e6a630f "$template"
+          python3 - "$template" "$build_dir" "$source_dir" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          template, build_dir, source_dir = map(Path, sys.argv[1:])
+          module = "prefab/modules/lsplt/"
+          abi = module + "libs/android.arm64-v8a/"
+          with ZipFile(template) as original, ZipFile(build_dir / "lsplt-standalone-2.1-16kb.aar", "w", ZIP_DEFLATED) as output:
+              for entry in original.infolist():
+                  name = entry.filename
+                  if entry.is_dir() or (name.startswith(module + "libs/") and not name.startswith(abi)):
+                      continue
+                  data = original.read(entry)
+                  if name == abi + "liblsplt.so":
+                      data = (build_dir / "liblsplt.so").read_bytes()
+                  elif name == abi + "abi.json":
+                      info = json.loads(data)
+                      info.update(
+                          api=int(os.environ["APP_MIN_SDK"]),
+                          ndk=int(os.environ["NDK_VERSION"].split(".")[0]),
+                      )
+                      data = json.dumps(info).encode()
+                  elif name == module + "include/lsplt.hpp":
+                      data = (source_dir / "include/lsplt.hpp").read_bytes()
+                  output.writestr(name, data)
+          PY
+
+      - name: Compile the optimized release APK
+        working-directory: MiuiBackGestureHook
+        run: ./gradlew clean :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Save the unsigned release APK
+        id: unsigned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cts-release-unsigned-${{ github.run_attempt }}
+          path: MiuiBackGestureHook/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    if: needs.build.outputs.apk_id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Set up Java for signing
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android signing tools
+        shell: bash
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses >/dev/null
+          "$sdkmanager" --install "build-tools;$BUILD_TOOLS_VERSION"
+
+      - name: Download the unsigned APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.apk_id }}
+          path: ${{ runner.temp }}
+
+      - name: Verify native alignment and sign the release APK
+        shell: bash
+        env:
+          CTS_RELEASE_SIGNING: ${{ secrets.CTS_RELEASE_SIGNING }}
+          CTS_RELEASE_CERT_SHA256: 95dbf541c1d088b0b12b0c198d72d7c315fa4e1cf6b9cdb8cb6040fad80d09c8
+        run: |
+          if [[ -z "$CTS_RELEASE_SIGNING" ]]; then
+            echo "::error::Add the CTS_RELEASE_SIGNING repository secret before running this workflow."
+            exit 1
+          fi
+          unsigned="$RUNNER_TEMP/app-release-unsigned.apk"
+          tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
+          if [[ "$("$tools/aapt2" dump packagename "$unsigned")" != "dev.codex.miuibackgesturehook" ]]; then
+            echo "::error::The release input does not have the expected MiuiBackGestureHook package name."
+            exit 1
+          fi
+
+          for name in liblsplt.so libmiui_home_hyos_lsp.so; do
+            unzip -p "$unsigned" "lib/arm64-v8a/$name" > "$RUNNER_TEMP/$name"
+            readelf --program-headers --wide "$RUNNER_TEMP/$name" | python3 -c '
+          import sys
+          loads = [int(line.split()[-1], 0) for line in sys.stdin if line.split()[:1] == ["LOAD"]]
+          if not loads or any(alignment < 16384 for alignment in loads):
+              raise SystemExit("Expected 16 KB ELF LOAD alignment")
+          '
+          done
+
+          umask 077
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/cts-sign.XXXXXXXX")
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          python3 - "$signing_dir" <<'PY'
+          import base64
+          import os
+          import json
+          import sys
+          from pathlib import Path
+
+          destination = Path(sys.argv[1])
+          try:
+              signing = json.loads(os.environ["CTS_RELEASE_SIGNING"])
+              password = signing["password"]
+              if not isinstance(password, str) or not password or "\n" in password or "\r" in password:
+                  raise ValueError("Invalid password")
+              keystore = base64.b64decode(signing["keystoreBase64"], validate=True)
+              if not keystore:
+                  raise ValueError("Empty keystore")
+          except (KeyError, TypeError, ValueError):
+              raise SystemExit("Invalid CTS_RELEASE_SIGNING. Paste the complete signing file into the repository secret.") from None
+          (destination / "release.p12").write_bytes(keystore)
+          (destination / "password").write_text(password + "\n")
+          PY
+          unset CTS_RELEASE_SIGNING
+
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          apk="$GITHUB_WORKSPACE/dist/MiuiBackGestureHook-CTS-57be66c1.apk"
+          "$tools/zipalign" -f -P 16 4 "$unsigned" "$signing_dir/aligned.apk"
+          "$tools/apksigner" sign --ks "$signing_dir/release.p12" --ks-type PKCS12 --ks-key-alias cts-release \
+            --ks-pass "file:$signing_dir/password" \
+            --v4-signing-enabled false --out "$apk" "$signing_dir/aligned.apk"
+          cert_report="$signing_dir/apk-verification.txt"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$cert_report"
+          if [[ -n "$CTS_RELEASE_CERT_SHA256" ]]; then
+            expected=${CTS_RELEASE_CERT_SHA256//:/}
+            if [[ ! "$expected" =~ ^[[:xdigit:]]{64}$ ]]; then
+              echo "::error::CTS_RELEASE_CERT_SHA256 must be a SHA-256 certificate fingerprint."
+              exit 1
+            fi
+            actual=$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "$cert_report")
+            if [[ "${actual,,}" != "${expected,,}" ]]; then
+              echo "::error::The signed APK certificate does not match CTS_RELEASE_CERT_SHA256."
+              exit 1
+            fi
+          fi
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" | sed -n '1p'
+          sha256sum "$apk"
+          size=$(du -h "$apk" | cut -f1)
+          printf 'Signed release APK verified (%s).\n' "$size" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the signed release APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/MiuiBackGestureHook-CTS-57be66c1.apk
+          archive: false
+          if-no-files-found: error
+
