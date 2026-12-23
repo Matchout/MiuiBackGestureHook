@@ -1036,6 +1036,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
         protected boolean launcherOpenBreakCandidate;
         protected RecentsOpenSession.Attempt recentsOpenCandidate;
         protected long launcherOpenBreakGenerationCandidate;
+        protected boolean focusedAppCandidate;
         protected boolean launcherShadeCandidate;
         protected boolean launcherXiaoAiCandidate;
         protected boolean launcherDrawerCandidate;
@@ -1296,6 +1297,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             pendingDownEvent = null;
             try {
                 driver.recentsOpenGesture = recentsOpenCandidate;
+                driver.focusedAppAtDown = focusedAppCandidate;
                 if (down == null || !driver.handleTouch(down, activeEdge,
                         launcherOpenBreakCandidate,
                         launcherOpenBreakGenerationCandidate,
@@ -1617,7 +1619,8 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             if (!isNativeBackInputActive()) {
                 return false;
             }
-            ComponentName topActivity = findTopActivity();
+            ActivityManager.RunningTaskInfo topTask = findTopTask();
+            ComponentName topActivity = topTask == null ? null : topTask.topActivity;
             if (topActivity == null) {
                 moduleLog(Log.WARN, TAG, "Rejected native back because top activity is unknown"
                         + ", displayId=" + displayId
@@ -1854,6 +1857,10 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                             + ", requireMatchingNativeDown=true");
             launcherOpenBreakGenerationCandidate = launcherOpenBreak
                     ? miuiLauncherOpenBreakGeneration : 0L;
+            // Autofill can focus a standard app before Overview publishes its exit.
+            // Reuse this DOWN's task snapshot and never change the launcher's global state.
+            focusedAppCandidate = miuiOverviewVisible && !launcherPackage
+                    && recentsOpenCandidate == null && isFocusedStandardApp(topTask);
             launcherShadeCandidate = launcherShade;
             launcherXiaoAiCandidate = launcherXiaoAi;
             // Native Home children share the existing callback-only probe. The
@@ -1996,7 +2003,19 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             return true;
         }
 
-        protected ComponentName findTopActivity() {
+        private boolean isFocusedStandardApp(ActivityManager.RunningTaskInfo task) {
+            try {
+                return Integer.valueOf(displayId).equals(readField(task, "displayId"))
+                        && Boolean.TRUE.equals(readField(task, "isFocused"))
+                        && Boolean.TRUE.equals(readField(task, "isVisible"))
+                        && resolveTaskInfoActivityType(task) == ACTIVITY_TYPE_STANDARD;
+            } catch (Throwable unavailable) {
+                // Missing task evidence must preserve the callback-only Overview probe.
+                return false;
+            }
+        }
+
+        private ActivityManager.RunningTaskInfo findTopTask() {
             try {
                 ActivityManager activityManager = context.getSystemService(ActivityManager.class);
                 List<ActivityManager.RunningTaskInfo> tasks = activityManager.getRunningTasks(20);
@@ -2008,7 +2027,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     if (taskDisplayId != displayId || task.topActivity == null) {
                         continue;
                     }
-                    return task.topActivity;
+                    return task;
                 }
                 return null;
             } catch (Throwable throwable) {
@@ -2182,6 +2201,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             launcherOpenBreakCandidate = false;
             recentsOpenCandidate = null;
             launcherOpenBreakGenerationCandidate = 0L;
+            focusedAppCandidate = false;
             launcherShadeCandidate = false;
             launcherXiaoAiCandidate = false;
             launcherDrawerCandidate = false;
@@ -2344,6 +2364,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
         protected long launcherOpenBreakAttemptId;
         protected long pendingLauncherOpenBreakGeneration;
         protected long pendingLauncherOpenBreakAttemptId;
+        private boolean focusedAppAtDown;
         protected boolean launcherOverviewGesture;
         protected boolean launcherShadeGesture;
         protected boolean launcherXiaoAiGesture;
@@ -2638,7 +2659,8 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     ? launcherOpenBreakGenerationCandidate : 0L;
             launcherOpenBreakAttemptId = launcherOpenBreakCandidate
                     ? launcherOpenBreakAttemptIds.incrementAndGet() : 0L;
-            launcherOverviewGesture = miuiOverviewVisible && !launcherShadeCandidate
+            launcherOverviewGesture = miuiOverviewVisible && !focusedAppAtDown
+                    && !launcherShadeCandidate
                     && recentsOpenGesture == null;
             launcherShadeGesture = launcherShadeCandidate;
             launcherXiaoAiGesture = launcherXiaoAiCandidate;
@@ -3825,6 +3847,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             launcherOpenBreakAttemptId = 0L;
             launcherOverviewGesture = false;
             recentsOpenGesture = null;
+            focusedAppAtDown = false;
             launcherShadeGesture = false;
             launcherXiaoAiGesture = false;
             launcherDrawerGesture = false;
