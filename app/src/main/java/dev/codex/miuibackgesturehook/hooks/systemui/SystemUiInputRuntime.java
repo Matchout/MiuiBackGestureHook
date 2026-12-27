@@ -63,6 +63,7 @@ import dev.codex.miuibackgesturehook.hooks.systemui.indicator.MiuiStyleBackArrow
 @SuppressLint({"PrivateApi", "DiscouragedApi"})
 public abstract class SystemUiInputRuntime extends HookRuntimeCore {
     private static final Object[] NO_INPUT_ARGUMENTS = new Object[0];
+    private final ShellReleaseGate nullReleases = new ShellReleaseGate();
 
     // Input-owner local. Keep only method metadata, never a plugin or MotionEvent.
     private static final class PanelDispatch {
@@ -1037,6 +1038,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
         protected RecentsOpenSession.Attempt recentsOpenCandidate;
         protected long launcherOpenBreakGenerationCandidate;
         protected boolean focusedAppCandidate;
+        private ActivityManager.RunningTaskInfo candidateTask;
         protected boolean launcherShadeCandidate;
         protected boolean launcherXiaoAiCandidate;
         protected boolean launcherDrawerCandidate;
@@ -1182,6 +1184,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
 
         protected boolean onNativeDown(MotionEvent event) {
             resetCandidate();
+            if (driver.rejectDuringNullRelease(event)) return false;
             int edge = edgeForDown(event);
             if (edge < 0 || !canStartBackGesture(event, edge)) {
                 return false;
@@ -1292,12 +1295,17 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             if (!matchesMiuiHomeInput(token)) {
                 return false;
             }
+            if (pendingDownEvent != null && driver.rejectDuringNullRelease(pendingDownEvent)) {
+                resetCandidate();
+                return false;
+            }
             miuiHomeInputAccepted = true;
             MotionEvent down = pendingDownEvent;
             pendingDownEvent = null;
             try {
                 driver.recentsOpenGesture = recentsOpenCandidate;
                 driver.focusedAppAtDown = focusedAppCandidate;
+                driver.taskAtDown = candidateTask;
                 if (down == null || !driver.handleTouch(down, activeEdge,
                         launcherOpenBreakCandidate,
                         launcherOpenBreakGenerationCandidate,
@@ -1846,6 +1854,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 return false;
             }
             launcherOpenBreakCandidate = launcherOpenBreak;
+            candidateTask = topTask;
             boolean appOpening = !launcherPackage && displayId == 0
                     && opening != null && opening.isActive()
                     && topActivity.equals(opening.session.topActivity);
@@ -2202,6 +2211,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             recentsOpenCandidate = null;
             launcherOpenBreakGenerationCandidate = 0L;
             focusedAppCandidate = false;
+            candidateTask = null;
             launcherShadeCandidate = false;
             launcherXiaoAiCandidate = false;
             launcherDrawerCandidate = false;
@@ -2306,6 +2316,8 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             final Object navigation;
             final boolean receivedNullNavigation;
             final RecentsOpenSession.Attempt recentsOpening;
+            final int downTaskId;
+            final ComponentName downActivity;
             final int edge;
             final float startX;
             final float startY;
@@ -2323,7 +2335,10 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                                 float linearDistance,
                                 float maxDistance, float nonLinearFactor,
                                 MiuiHomeAcceptedInputToken inputIdentity,
-                                RecentsOpenSession.Attempt recentsOpening) {
+                                RecentsOpenSession.Attempt recentsOpening,
+                                ActivityManager.RunningTaskInfo downTask) {
+                downTaskId = downTask == null ? -1 : downTask.taskId;
+                downActivity = downTask == null ? null : downTask.topActivity;
                 this.recentsOpening = recentsOpening;
                 this.controller = owner.controller;
                 this.executor = owner.executor;
@@ -2365,6 +2380,13 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
         protected long pendingLauncherOpenBreakGeneration;
         protected long pendingLauncherOpenBreakAttemptId;
         private boolean focusedAppAtDown;
+        private ActivityManager.RunningTaskInfo taskAtDown;
+        private volatile long lastNullReleaseEnd = -1L;
+
+        private boolean rejectDuringNullRelease(MotionEvent down) {
+            // A DOWN delivered after a long Binder stall can predate completion.
+            return nullReleases.busy(shellExecutor) || down.getDownTime() < lastNullReleaseEnd;
+        }
         protected boolean launcherOverviewGesture;
         protected boolean launcherShadeGesture;
         protected boolean launcherXiaoAiGesture;
@@ -2476,6 +2498,8 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
 
         protected boolean executeShellBlocking(Executor executor, Runnable task,
                                                String reason) {
+            // Never enqueue a synchronous probe behind a pending legacy BACK pair.
+            if (nullReleases.busy(executor)) return false;
             try {
                 invokeAnyMethod(executor, "executeBlocking",
                         new Object[]{task});
@@ -3320,6 +3344,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             float startX = downX;
             float startY = downY;
             int startEdge = activeEdge;
+            if (nullReleases.busy(owner.executor)) return false;
             if (!prepareShellSessionSlotForStart()) {
                 return false;
             }
@@ -3488,7 +3513,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             }
             ShellGestureSession session = new ShellGestureSession(
                     owner, start, startEdge, startX, startY, linearDistance,
-                    maxDistance, nonLinearFactor, acceptedInputIdentity, recentsOpening);
+                    maxDistance, nonLinearFactor, acceptedInputIdentity, recentsOpening, taskAtDown);
             if (publishShellGestureSession(session)) {
                 shellOwnerUncertain = true;
                 shellStartInFlight = false;
@@ -3675,7 +3700,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 ShellGestureSession candidate = new ShellGestureSession(
                         owner, start, startEdge, startX, startY,
                         linearDistance, maxDistance, nonLinearFactor,
-                        acceptedInputIdentity, null);
+                        acceptedInputIdentity, null, null);
                 if (abandonedSession.compareAndSet(null, candidate)) {
                     session = candidate;
                 } else {
@@ -3848,6 +3873,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             launcherOverviewGesture = false;
             recentsOpenGesture = null;
             focusedAppAtDown = false;
+            taskAtDown = null;
             launcherShadeGesture = false;
             launcherXiaoAiGesture = false;
             launcherDrawerGesture = false;
@@ -4117,11 +4143,29 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 return false;
             }
             try {
-                session.executor.execute(() -> finishGestureOnShellExecutor(
+                Runnable release = () -> finishGestureOnShellExecutor(
                         session, rawX, rawY, releaseDistance,
                         dispatchFinalProgress, releaseAllowed, releaseEdge,
                         recentsCallback, shadeCallback, drawerCallback, editingCallback,
-                        aospNullFallback, aospNullInputEpoch, inputIdentity));
+                        aospNullFallback, aospNullInputEpoch, inputIdentity);
+                if (session.navigation == null) {
+                    nullReleases.execute(session.executor, () -> {
+                        long start = android.os.SystemClock.uptimeMillis();
+                        try {
+                            release.run();
+                        } finally {
+                            long end = android.os.SystemClock.uptimeMillis();
+                            lastNullReleaseEnd = end;
+                            if (end - start >= 250L) {
+                                moduleLog(Log.WARN, TAG, "Slow null-navigation release"
+                                        + ", shellSessionId=" + session.id
+                                        + ", displayId=" + displayId + ", ms=" + (end - start));
+                            }
+                        }
+                    });
+                } else {
+                    session.executor.execute(release);
+                }
                 return true;
             } catch (Throwable throwable) {
                 // A release must never fall back to mutating controller/tracker state from
@@ -4368,6 +4412,28 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             }
         }
 
+        // Only the committed Android 17 null-navigation fallback needs this extra snapshot.
+        // Query on Shell, outside the lifecycle lock. Never redirect BACK to a replacement task.
+        private boolean stillFocusedAtFallback(ShellGestureSession session) {
+            if (session.downTaskId < 0 || session.downActivity == null) return false;
+            try {
+                ActivityManager manager = context.getSystemService(ActivityManager.class);
+                if (manager == null) return false;
+                List<ActivityManager.RunningTaskInfo> tasks = manager.getRunningTasks(20);
+                if (tasks == null) return false;
+                for (ActivityManager.RunningTaskInfo task : tasks) {
+                    if (!Integer.valueOf(displayId).equals(readField(task, "displayId"))) continue;
+                    return task.taskId == session.downTaskId
+                            && session.downActivity.equals(task.topActivity)
+                            && Boolean.TRUE.equals(readField(task, "isFocused"))
+                            && Boolean.TRUE.equals(readField(task, "isVisible"));
+                }
+            } catch (Throwable failure) {
+                moduleLog(Log.WARN, TAG, "Cannot verify legacy BACK target", failure);
+            }
+            return false;
+        }
+
         protected void finishNullNavigationOnShellExecutor(
                 ShellGestureSession session, Object tracker,
                 boolean releaseAllowed, boolean actualTrigger,
@@ -4385,41 +4451,51 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     moduleLog(Log.WARN, TAG, "Recents OPEN fallback owner changed", failure);
                 }
             }
+            boolean targetCurrent = session.recentsOpening != null
+                    || Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN
+                    || !aospNullFallback || !releaseAllowed || !actualTrigger
+                    || stillFocusedAtFallback(session);
+            // Claim this exact release once. The Shell executor serializes tracker changes.
+            // The input Looper also takes this lock, so no platform calls may run inside it.
             synchronized (backInputLifecycleLock) {
+                if (activeShellSession != session || session.completionConsumed.get()) return;
                 authenticatedFallback = aospNullFallback
                         && openingStillCurrent
+                        && targetCurrent
+                        && session.executor == shellExecutor
+                        && session.inputIdentity.get() == inputIdentity
                         && isCurrentAcceptedInputIdentity(
                         inputIdentity, releaseEdge, releaseController,
                         aospNullInputEpoch);
                 commitLegacyBack = authenticatedFallback
                         && releaseAllowed && actualTrigger;
-                if (commitLegacyBack) {
-                    Object observer = readField(releaseController,
-                            "mBackTransitionObserver");
-                    writeField(observer, "mFocusedTaskId", Integer.valueOf(-1));
-                }
-                writeField(releaseController, "mThresholdCrossed", Boolean.FALSE);
-                writeField(releaseController, "mPointersPilfered", Boolean.FALSE);
-                writeField(releaseController, "mBackGestureStarted", Boolean.FALSE);
-                setTrackerState(tracker, "FINISHED");
-                if (Boolean.TRUE.equals(readField(releaseController,
-                        "mPostCommitAnimationInProgress"))) {
-                    session.awaitingStockCleanup.set(true);
-                    moduleLog(Log.WARN, TAG,
-                            "Null-navigation release found an existing post-commit animation"
-                                    + ", authenticatedFallback="
-                                    + authenticatedFallback
-                                    + ", actualTrigger=" + actualTrigger
-                                    + ", edge=" + releaseEdge);
-                    return;
-                }
-                ((BackTouchTracker) tracker).reset();
-                if (commitLegacyBack) {
-                    injectLegacyBackKey(releaseController);
-                }
-                invokeAnyMethod(releaseController, "finishBackNavigation",
-                        new Object[]{Boolean.valueOf(commitLegacyBack)});
             }
+            if (commitLegacyBack) {
+                Object observer = readField(releaseController,
+                        "mBackTransitionObserver");
+                writeField(observer, "mFocusedTaskId", Integer.valueOf(-1));
+            }
+            writeField(releaseController, "mThresholdCrossed", Boolean.FALSE);
+            writeField(releaseController, "mPointersPilfered", Boolean.FALSE);
+            writeField(releaseController, "mBackGestureStarted", Boolean.FALSE);
+            setTrackerState(tracker, "FINISHED");
+            if (Boolean.TRUE.equals(readField(releaseController,
+                    "mPostCommitAnimationInProgress"))) {
+                session.awaitingStockCleanup.set(true);
+                moduleLog(Log.WARN, TAG,
+                        "Null-navigation release found an existing post-commit animation"
+                                + ", authenticatedFallback="
+                                + authenticatedFallback
+                                + ", actualTrigger=" + actualTrigger
+                                + ", edge=" + releaseEdge);
+                return;
+            }
+            ((BackTouchTracker) tracker).reset();
+            if (commitLegacyBack) {
+                commitLegacyBack = injectLegacyBackKey(releaseController);
+            }
+            invokeAnyMethod(releaseController, "finishBackNavigation",
+                    new Object[]{Boolean.valueOf(commitLegacyBack)});
             completeShellSessionOnOwner(session,
                     commitLegacyBack ? "null-navigation-commit"
                             : "null-navigation-cancel");
@@ -4429,6 +4505,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                             + ", actualTrigger=" + actualTrigger
                             + ", aospFallbackRequested=" + aospNullFallback
                             + ", authenticatedFallback=" + authenticatedFallback
+                            + ", targetCurrent=" + targetCurrent
                             + ", focusedTaskId="
                             + (commitLegacyBack ? "-1" : "unchanged")
                             + ", legacyBackCommitted=" + commitLegacyBack
@@ -4773,10 +4850,10 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             }
         }
 
-        protected void injectLegacyBackKey(Object injectionController) {
+        protected boolean injectLegacyBackKey(Object injectionController) {
             if (injectionController == null) {
                 moduleLog(Log.ERROR, TAG, "Cannot inject legacy BACK without a controller");
-                return;
+                return false;
             }
             Object previousMarker = moduleLegacyBackInjection.get();
             if (previousMarker == null) {
@@ -4788,10 +4865,12 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     moduleLog(Log.INFO, TAG,
                             "Injected one legacy BACK pair through stock Shell helper"
                                     + ", displayId=" + displayId);
+                    return true;
                 } catch (Throwable throwable) {
                     moduleLog(Log.ERROR, TAG,
                             "Failed to inject legacy BACK pair through stock Shell helper",
                             throwable);
+                    return false;
                 }
             } finally {
                 if (previousMarker == null) {
