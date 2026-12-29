@@ -70,6 +70,7 @@ public final class MiuiStyleBackArrowOverlay {
     private final Context context;
     private final String resourcePackage;
     private final Logger logger;
+    private final java.util.function.LongConsumer windowTiming;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private ArrowView view;
@@ -93,6 +94,12 @@ public final class MiuiStyleBackArrowOverlay {
     private boolean hapticsEnabledForGesture;
 
     public MiuiStyleBackArrowOverlay(Context context, String resourcePackage, Logger logger) {
+        this(context, resourcePackage, ignored -> { }, logger);
+    }
+
+    public MiuiStyleBackArrowOverlay(Context context, String resourcePackage,
+            java.util.function.LongConsumer windowTiming, Logger logger) {
+        this.windowTiming = windowTiming;
         this.context = context;
         this.resourcePackage = resourcePackage;
         this.logger = logger;
@@ -229,6 +236,15 @@ public final class MiuiStyleBackArrowOverlay {
                     ? ArrowView.POSITION_LEFT : ArrowView.POSITION_RIGHT);
             return;
         }
+        long begin = System.nanoTime();
+        try {
+            replaceOrAttachWindow(edge);
+        } finally {
+            windowTiming.accept(System.nanoTime() - begin);
+        }
+    }
+
+    private void replaceOrAttachWindow(int edge) {
         WindowManager windowManager = context.getSystemService(WindowManager.class);
         if (view == null || !windowAdded) {
             detachDanglingView(windowManager);
@@ -690,6 +706,8 @@ public final class MiuiStyleBackArrowOverlay {
         private final Paint materialPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Rect lastBounds = new Rect();
         private final Matrix shapeMatrix = new Matrix();
+        private final RectF maskSource = new RectF();
+        private final RectF maskBounds = new RectF();
         private MiuiIndicatorMaterial.Api api;
         private boolean apiResolved;
         private boolean failedForGesture;
@@ -745,9 +763,9 @@ public final class MiuiStyleBackArrowOverlay {
                 boolean shapeChanged = maskShader == null
                         || lastSourceMask != sourceMask || !lastBounds.equals(bounds);
                 if (shapeChanged) {
-                    shapeMatrix.setRectToRect(
-                            new RectF(0, 0, sourceMask.getWidth(), sourceMask.getHeight()),
-                            new RectF(bounds), Matrix.ScaleToFit.FILL);
+                    maskSource.set(0, 0, sourceMask.getWidth(), sourceMask.getHeight());
+                    maskBounds.set(bounds);
+                    shapeMatrix.setRectToRect(maskSource, maskBounds, Matrix.ScaleToFit.FILL);
                     if (maskShader == null || lastSourceMask != sourceMask) {
                         maskShader = new BitmapShader(sourceMask,
                                 Shader.TileMode.DECAL, Shader.TileMode.DECAL);

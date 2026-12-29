@@ -110,7 +110,44 @@ public abstract class SystemUiPlatformImpl {
     }
 
     static Object invokeCompatible(Object target, String name, Object... args) throws Exception {
-        Class<?> current = target.getClass();
+        return resolveCompatible(target.getClass(), name, args).invoke(target, args);
+    }
+
+    /** One entry per call site. Keep the original overload search on every type change. */
+    static final class SingleArgumentCall {
+        private final String name;
+        private volatile Binding last;
+
+        private static final class Binding {
+            final Class<?> receiver;
+            final Class<?> argument;
+            final Method method;
+
+            Binding(Class<?> receiver, Class<?> argument, Method method) {
+                this.receiver = receiver;
+                this.argument = argument;
+                this.method = method;
+            }
+        }
+
+        SingleArgumentCall(String name) {
+            this.name = name;
+        }
+
+        Object invoke(Object target, Object argument) throws Exception {
+            Class<?> receiver = target.getClass();
+            Class<?> type = argument == null ? null : argument.getClass();
+            Binding entry = last;
+            if (entry == null || entry.receiver != receiver || entry.argument != type) {
+                entry = new Binding(receiver, type, resolveCompatible(receiver, name, new Object[]{argument}));
+                last = entry;
+            }
+            return entry.method.invoke(target, argument);
+        }
+    }
+
+    private static Method resolveCompatible(Class<?> receiver, String name, Object[] args) throws Exception {
+        Class<?> current = receiver;
         while (current != null) {
             for (Method method : current.getDeclaredMethods()) {
                 if (!method.getName().equals(name)
@@ -129,11 +166,11 @@ public abstract class SystemUiPlatformImpl {
                     continue;
                 }
                 method.setAccessible(true);
-                return method.invoke(target, args);
+                return method;
             }
             current = current.getSuperclass();
         }
-        throw new NoSuchMethodException(target.getClass().getName() + "." + name);
+        throw new NoSuchMethodException(receiver.getName() + "." + name);
     }
 
     private static Class<?> box(Class<?> type) {

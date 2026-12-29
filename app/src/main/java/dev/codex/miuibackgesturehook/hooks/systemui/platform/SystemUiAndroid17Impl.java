@@ -23,6 +23,8 @@ import java.util.WeakHashMap;
 
 @SuppressLint({"PrivateApi", "DiscouragedPrivateApi", "DiscouragedApi"})
 public final class SystemUiAndroid17Impl extends SystemUiPlatformImpl {
+    private final SingleArgumentCall backKey = new SingleArgumentCall("injectBackKey");
+    private final SingleArgumentCall displaySize = new SingleArgumentCall("setDisplaySize");
     private final Map<Object, Object> modulePlugins =
             Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<Object, Object> moduleBackCallbacks =
@@ -104,7 +106,7 @@ public final class SystemUiAndroid17Impl extends SystemUiPlatformImpl {
     public void injectLegacyBackKey(Object controller, int displayId) throws Exception {
         // Keep the complete DOWN/UP pair inside Shell. Exact Android 17 injectBackKey(int)
         // forwards displayId to sendBackEvent(action, displayId) for both events.
-        invokeCompatible(controller, "injectBackKey", Integer.valueOf(displayId));
+        backKey.invoke(controller, Integer.valueOf(displayId));
     }
 
     @Override
@@ -262,7 +264,7 @@ public final class SystemUiAndroid17Impl extends SystemUiPlatformImpl {
             throw new IllegalStateException("Android 17 WindowManager is unavailable");
         }
         Rect bounds = windowManager.getMaximumWindowMetrics().getBounds();
-        invokeCompatible(plugin, "setDisplaySize",
+        displaySize.invoke(plugin,
                 new Point(bounds.width(), bounds.height()));
     }
 

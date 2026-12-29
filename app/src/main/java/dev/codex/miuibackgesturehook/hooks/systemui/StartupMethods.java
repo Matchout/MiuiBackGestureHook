@@ -143,6 +143,13 @@ public final class StartupMethods {
         }
     }
 
+    /** These measurements stay out of the persisted method index. */
+    public long markPhase(String name, long start) {
+        long end = System.nanoTime();
+        timings.append(", ").append(name).append("Us=").append((end - start) / 1000L);
+        return end;
+    }
+
     public void save() {
         if (!dirty || file == null) return;
         File temp = null;

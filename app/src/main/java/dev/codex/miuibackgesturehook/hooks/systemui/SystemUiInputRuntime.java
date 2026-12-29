@@ -64,6 +64,17 @@ import dev.codex.miuibackgesturehook.hooks.systemui.indicator.MiuiStyleBackArrow
 public abstract class SystemUiInputRuntime extends HookRuntimeCore {
     private static final Object[] NO_INPUT_ARGUMENTS = new Object[0];
     private final ShellReleaseGate nullReleases = new ShellReleaseGate();
+    private final GesturePerformanceStats perf = new GesturePerformanceStats();
+
+    private List<ActivityManager.RunningTaskInfo> timedTasks(ActivityManager manager,
+            GesturePerformanceStats.Timing timing) {
+        long begin = System.nanoTime();
+        try {
+            return manager.getRunningTasks(20);
+        } finally {
+            timing.record(System.nanoTime() - begin);
+        }
+    }
 
     // Input-owner local. Keep only method metadata, never a plugin or MotionEvent.
     private static final class PanelDispatch {
@@ -1144,8 +1155,14 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
         @Override
         public void onInputEvent(InputEvent event) {
             boolean handled = false;
+            boolean terminal = false;
+            boolean tracking = gestureCandidate;
+            long begin = tracking ? System.nanoTime() : 0L;
             try {
                 if (event instanceof MotionEvent) {
+                    int action = ((MotionEvent) event).getActionMasked();
+                    terminal = tracking && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL);
+                    if (!tracking && action == MotionEvent.ACTION_DOWN) begin = System.nanoTime();
                     handled = handleMotionEvent((MotionEvent) event);
                 }
             } catch (Throwable throwable) {
@@ -1153,6 +1170,14 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 resetCandidate();
             } finally {
                 finishInputEvent(event, handled);
+                if (tracking || gestureCandidate) {
+                    long end = System.nanoTime();
+                    perf.input.record(end - begin);
+                    if (terminal) {
+                        String report = perf.afterGesture(end, moduleLogEnabled(Log.INFO));
+                        if (report != null) moduleLog(Log.WARN, TAG, report);
+                    }
+                }
             }
         }
 
@@ -2027,7 +2052,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
         private ActivityManager.RunningTaskInfo findTopTask() {
             try {
                 ActivityManager activityManager = context.getSystemService(ActivityManager.class);
-                List<ActivityManager.RunningTaskInfo> tasks = activityManager.getRunningTasks(20);
+                List<ActivityManager.RunningTaskInfo> tasks = timedTasks(activityManager, perf.downTasks);
                 if (tasks == null || tasks.isEmpty()) {
                     return null;
                 }
@@ -2327,6 +2352,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             final AtomicReference<MiuiHomeAcceptedInputToken> inputIdentity;
             final AtomicBoolean releaseQueued = new AtomicBoolean();
             final AtomicBoolean moveFailed = new AtomicBoolean();
+            volatile long releaseSubmitted;
             final AtomicBoolean awaitingStockCleanup = new AtomicBoolean();
             final AtomicBoolean completionConsumed = new AtomicBoolean();
 
@@ -2500,15 +2526,18 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                                                String reason) {
             // Never enqueue a synchronous probe behind a pending legacy BACK pair.
             if (nullReleases.busy(executor)) return false;
+            long begin = System.nanoTime();
             try {
                 invokeAnyMethod(executor, "executeBlocking",
-                        new Object[]{task});
+                        new Object[]{perf.measureShell(task, begin)});
                 return true;
             } catch (Throwable throwable) {
                 moduleLog(Log.ERROR, TAG,
                         "Failed blocking Shell-owner task, reason=" + reason,
                         throwable);
                 return false;
+            } finally {
+                perf.blocking(reason).record(System.nanoTime() - begin);
             }
         }
 
@@ -2591,7 +2620,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             if (!isRecentsOpenCompletionCurrentOnOwner(opening)) return null;
             ActivityManager manager = context.getSystemService(ActivityManager.class);
             List<ActivityManager.RunningTaskInfo> tasks = manager == null
-                    ? null : manager.getRunningTasks(20);
+                    ? null : timedTasks(manager, perf.shellTasks);
             if (tasks == null) return null;
             for (ActivityManager.RunningTaskInfo task : tasks) {
                 if (!Integer.valueOf(displayId).equals(readField(task, "displayId"))) continue;
@@ -2645,8 +2674,10 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                             readField(transitionHandler,
                                     "mOnAnimationFinishCallback"),
                             0L);
-                    state.set(describeShellStateOnOwner(owner.controller));
                     ready.set(isShellStartReadyOnOwner(owner.controller));
+                    if (!ready.get() && moduleLogEnabled(Log.INFO)) {
+                        state.set(describeShellStateOnOwner(owner.controller));
+                    }
                 } catch (Throwable throwable) {
                     state.set(describeShellStateOnOwner(owner.controller));
                     moduleLog(Log.WARN, TAG,
@@ -3369,8 +3400,8 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                                 "stale-recents-task-reuse-open", null, null, false, null));
                         return;
                     }
-                    String state = describeShellStateOnOwner(owner.controller);
                     if (!isShellStartReadyOnOwner(owner.controller)) {
+                        String state = describeShellStateOnOwner(owner.controller);
                         startResult.set(new ShellStartSnapshot(
                                 false, false, state, null, null,
                                 false, null));
@@ -3414,7 +3445,8 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                             owner.controller, "mReceivedNullNavigationInfo"));
                     startResult.set(new ShellStartSnapshot(
                             true, true,
-                            describeShellStateOnOwner(owner.controller),
+                            navigation == null || receivedNull
+                                    ? describeShellStateOnOwner(owner.controller) : null,
                             tracker, navigation, receivedNull, null));
                 } catch (Throwable throwable) {
                     Object tracker = null;
@@ -4024,6 +4056,8 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     false, true)) {
                 return;
             }
+            long submitted = session.releaseSubmitted;
+            if (submitted != 0L) perf.release.record(System.nanoTime() - submitted);
             new Handler(Looper.getMainLooper()).post(
                     () -> completeShellSessionOnMain(session, reason));
         }
@@ -4142,6 +4176,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     || !session.releaseQueued.compareAndSet(false, true)) {
                 return false;
             }
+            session.releaseSubmitted = System.nanoTime();
             try {
                 Runnable release = () -> finishGestureOnShellExecutor(
                         session, rawX, rawY, releaseDistance,
@@ -4419,7 +4454,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             try {
                 ActivityManager manager = context.getSystemService(ActivityManager.class);
                 if (manager == null) return false;
-                List<ActivityManager.RunningTaskInfo> tasks = manager.getRunningTasks(20);
+                List<ActivityManager.RunningTaskInfo> tasks = timedTasks(manager, perf.shellTasks);
                 if (tasks == null) return false;
                 for (ActivityManager.RunningTaskInfo task : tasks) {
                     if (!Integer.valueOf(displayId).equals(readField(task, "displayId"))) continue;
@@ -4755,8 +4790,12 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                     || session.moveFailed.get()) {
                 return false;
             }
+            perf.moveSubmitted();
+            long queuedAt = System.nanoTime();
             try {
                 session.executor.execute(() -> {
+                    perf.moveDequeued();
+                    perf.moveQueue.record(System.nanoTime() - queuedAt);
                     Object tracker = null;
                     try {
                         if (session.completionConsumed.get()
@@ -4811,6 +4850,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
                 });
                 return true;
             } catch (Throwable throwable) {
+                perf.moveDequeued();
                 session.moveFailed.set(true);
                 moduleLog(Log.ERROR, TAG,
                         "Failed to queue Shell-owner MOVE"
@@ -4861,7 +4901,12 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             }
             try {
                 try {
-                    injectPlatformLegacyBackKey(injectionController, displayId);
+                    long begin = System.nanoTime();
+                    try {
+                        injectPlatformLegacyBackKey(injectionController, displayId);
+                    } finally {
+                        perf.back.record(System.nanoTime() - begin);
+                    }
                     moduleLog(Log.INFO, TAG,
                             "Injected one legacy BACK pair through stock Shell helper"
                                     + ", displayId=" + displayId);
@@ -5008,6 +5053,7 @@ public abstract class SystemUiInputRuntime extends HookRuntimeCore {
             try {
                 if (miuiStyleOverlay == null) {
                     miuiStyleOverlay = new MiuiStyleBackArrowOverlay(context, miuiHomePackage(context),
+                            perf.window::record,
                             (priority, message, throwable) -> {
                                 if (throwable == null) {
                                     moduleLog(priority, TAG, message);

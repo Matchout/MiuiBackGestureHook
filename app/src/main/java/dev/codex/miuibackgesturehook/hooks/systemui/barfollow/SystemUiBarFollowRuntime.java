@@ -117,8 +117,11 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
     protected void hookRecentsBarFollow(ClassLoader loader, Set<String> present) {
         if (Build.VERSION.SDK_INT != 37) return;
         try {
+            StartupMethods startup = startupMethods.get();
+            long phase = startup == null ? 0L : System.nanoTime();
             Class<?> handler = Class.forName(RECENTS, false, loader);
             Class<?> controller = Class.forName(RECENTS + "$RecentsController", false, loader);
+            if (startup != null) phase = startup.markPhase("barClasses", phase);
             Method prepare = requireExactDeclaredMethod(handler, "startRecentsTransition",
                     IBinder.class.getName(), "android.app.PendingIntent", "android.content.Intent",
                     "android.os.Bundle", "android.window.WindowContainerTransaction",
@@ -147,6 +150,7 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
             // Resolve the whole contract before installing any lifecycle key.
             handler.getDeclaredField("mExecutor");
             controller.getDeclaredField("mTransition");
+            if (startup != null) phase = startup.markPhase("barResolve", phase);
             if (!present.contains(BAR_PREPARE)) recordHookHandle(hook(prepare).setId(BAR_PREPARE)
                     .intercept(this::prepareRecentsBarFollow));
             if (!present.contains(BAR_START)) recordHookHandle(hook(start).setId(BAR_START)
@@ -155,6 +159,7 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
                     .intercept(this::cleanupRecentsBarFollow));
             if (!present.contains(BAR_STATE)) recordHookHandle(hook(state).setId(BAR_STATE)
                     .intercept(this::stateRecentsBarFollow));
+            if (startup != null) phase = startup.markPhase("barInstall", phase);
             try { hookRecentsGestureCallbackPrime(loader, handler, present); }
             catch (Throwable failure) {
                 moduleLog(Log.WARN, TAG, "Recents gesture-state callback priming unavailable", failure);
@@ -168,16 +173,20 @@ public abstract class SystemUiBarFollowRuntime extends SystemUiInputRuntime {
                 moduleLog(Log.WARN, TAG, "App bar task event hooks unavailable", failure);
             }
             hookAppBarViewRole(loader, present);
+            if (startup != null) phase = startup.markPhase("barCallbacks", phase);
             try { hookHomeBarReady(loader, present); }
             catch (Throwable failure) {
                 moduleLog(Log.WARN, TAG, "Home status-bar startup recovery unavailable; retaining existing activation", failure);
             }
             hookBarFolmeProbe(loader, present);
+            if (startup != null) phase = startup.markPhase("barHome", phase);
             hookAppBarBurnInMirror(loader, present);
             hookAppBarStaleAttributes(loader, present);
             inspectNativeBarContentContracts(loader);
+            if (startup != null) phase = startup.markPhase("barVisual", phase);
             barHooksReady = true;
             ensureBarFollowPreferenceListener(loader);
+            if (startup != null) startup.markPhase("barListener", phase);
             moduleLog(Log.INFO, TAG, "OS4 recents bar visual hooks ready; activation follows preference");
         } catch (Throwable failure) {
             moduleLog(Log.WARN, TAG, "Recents bar hooks unavailable; preserving native bars", failure);
