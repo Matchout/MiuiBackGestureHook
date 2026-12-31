@@ -135,20 +135,28 @@ component, so launcher-owned settings do not become idle Home by package-name in
   icon preview (default off, Android 17+ only) registers a dedicated SystemUI
   `CrossTaskBackAnimation` runner for type 1 only while enabled and withdraws only a runner
   of that type it installed. Its blur/dim scrim is non-touchable and owned by that preview.
-  At commit it freezes the pose and rejects from Shell's merge only the CLOSE containing the
-  exact committed task, so Xiaomi's route owns the flight; cancel and timeout restore all
-  preview state. MiuiHome native rewrites the SfAnim CLOSE_TO_HOME start geometry from a
-  fresh SystemUI-UID-authenticated handoff that matches the task.
-- For a local CLOSE_TO_ELEMENT flight into the dynamic island, SystemUI binds that same
-  handoff to the CLOSE wrapper layer once it exists. Require the same generation, sequence,
-  task and frozen rectangle, then match the launcher's single app holder by task and layer.
-  Superseding handoffs and SystemUI generation changes retire pending poses. Every start
-  clears the previous invocation, including warm starts and lock contention. Only a cold
-  local start can stage a pose. Recheck freshness, caller, owner, task and layer before
-  writing the live cache and four fresh spring values together on the Dart mutator.
-  Rejection leaves both unchanged. Unbound SfAnim returns bypass the pose lock. A bound
-  record remains pending on contention and can be claimed only once. Preserve the native
-  target, running springs and completion path.
+  When the current launcher owner advertises support for this SystemUI generation, Home draws
+  its own app-state background instead and SystemUI creates no scrim; otherwise the scrim and
+  its release timing are unchanged.
+- A launcher-owned preview is identified by SystemUI generation and gesture sequence from start
+  through commit. Heartbeats only renew an expiring route guard and never restart a preview.
+  Cancel, handoff timeout and hot reload close it once, also after its handoff was accepted. A
+  new SystemUI generation closes an uncommitted orphan. Suppression of Xiaomi's stale-route
+  cleanup always expires, including for an unclaimed island pose.
+- At commit the preview freezes the pose and rejects from Shell's merge only the CLOSE containing
+  the exact committed task, so Xiaomi's route owns the flight; cancel and timeout restore all
+  preview state. MiuiHome native rewrites the SfAnim CLOSE_TO_HOME start geometry from a fresh
+  SystemUI-UID-authenticated handoff that matches the task.
+- For a local CLOSE_TO_ELEMENT flight into the dynamic island, or a local CLOSE_TO_HOME flight
+  whose surface controller is not an element, SystemUI binds that same handoff to the CLOSE
+  wrapper layer once it exists. Require the same generation, sequence, task and frozen rectangle,
+  then match the launcher's single app holder by task and layer. Superseding handoffs and
+  SystemUI generation changes retire pending poses. Every start clears the previous invocation,
+  including warm starts and lock contention. Only a cold local start can stage a pose. Recheck
+  freshness, caller, owner, task and layer before writing the live cache and four fresh spring
+  values together on the Dart mutator. Rejection leaves both unchanged. Unbound SfAnim returns
+  bypass the pose lock. A bound record remains pending on contention and can be claimed only
+  once. Preserve the native target, running springs and completion path.
 - On Android 16, Return-to-Home uses the standard Shell launcher callback/runner. One
   native WindowElement / spring owns predictive preview and the matching Xiaomi CLOSE,
   including legitimate reuse and OPEN interruption. Do not replace a still-owned spring or
@@ -237,6 +245,12 @@ component, so launcher-owned settings do not become idle Home by package-name in
 - Native/Dart resolution validates the current image and exact ABI/layout, never inferring a
   live object from a historical offset. Optional resolution failure leaves unrelated paths intact.
   Assembly observations bind to owner epochs; retirement/remap repair waits for active observers.
+- A driver hook deliberately calls Dart, unlike an observer. It enters at a proven function entry
+  on the owning mutator, restores the OS stack before the first call and keeps every Dart stack
+  slot it owns a valid tagged value, because its frame has no Dart stack map. Prove each callee's
+  ABI from the current image. A thrown exception must not leak active counts or block retirement,
+  and unresolved or failed paths keep the original behavior. Confirm it with a GC stress run on
+  a real device; incidental GC during ordinary testing is not sufficient.
 - Formal native side-handoff proof is one activation and one fresh formal gesture with matching
   accepted-DOWN, SystemUI acceptance/pilfer and Shell start in the same capture. An optional
   readiness warmup is a separate sample. Compilation, visuals and counters prove narrower facts.
